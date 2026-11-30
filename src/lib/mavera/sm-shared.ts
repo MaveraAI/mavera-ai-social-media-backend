@@ -248,7 +248,7 @@ export function decodedSize(data: string) {
 }
 
 /** Video engines for new campaigns. Revisions always use Gemini for now. */
-export const VIDEO_PROVIDERS = ["gemini", "higgsfield"] as const;
+export const VIDEO_PROVIDERS = ["gemini", "claude"] as const;
 export type VideoProvider = (typeof VIDEO_PROVIDERS)[number];
 
 export const jobSchema = z
@@ -262,7 +262,7 @@ export const jobSchema = z
     image_aspect_ratio: z.enum(SM_RATIOS).optional(),
     // 8 (default) or 30: 30 makes ~30–40 second videos (8–12 minutes, about $3.80 each).
     video_seconds: z.union([z.literal(8), z.literal(30)]).optional(),
-    // Which engine makes the videos: "gemini" (default when left out) or "higgsfield" (Claude directs, Higgsfield renders).
+    // Which engine makes the videos: "gemini" (default when left out) or "claude" (animated explainer videos).
     video_provider: z.enum(VIDEO_PROVIDERS).optional(),
     // Optional files (images, PDFs) the AI should match: up to 5, uploaded first with POST /sm/reference.
     references: z.array(referenceSchema).max(REFERENCE_MAX_FILES, `Attach ${REFERENCE_MAX_FILES} references or fewer`).optional(),
