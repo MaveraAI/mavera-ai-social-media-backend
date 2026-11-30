@@ -131,7 +131,7 @@ describe('reference uploads', () => {
     expect(referenceBelongsTo('https://x.supabase.co/storage/v1/object/public/sm-media/refs/other-brand/1_a.png', 'acme')).toBe(false);
     expect(referenceBelongsTo('http://x.example/refs/acme/a.png', 'acme')).toBe(false);
     const input = { client_id: 'acme', prompt: 'Coffee in our shop', image_posts: 1, video_posts: 0, references: [{ url: 'https://evil.example/refs/other/a.png', mime_type: 'image/png', name: 'a.png' }] };
-    await expect(createJob(ctx(), input)).rejects.toThrow('Attach files uploaded for this brand only');
+    await expect(createJob(ctx(), input)).rejects.toThrow('Attach files uploaded for this business only');
     expect(sm).not.toHaveBeenCalled();
   });
   it('sends references with the content request', async () => {

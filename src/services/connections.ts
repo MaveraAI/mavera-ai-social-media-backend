@@ -22,7 +22,7 @@ async function brandAdmin(ctx: AuthContext, clientId: string) {
 async function n8nBrand(clientId: string) {
   const { brands } = await sm<{ brands: Brand[] }>(`sm/brands?client_id=${q(clientId)}`);
   const brand = brands.find((b) => b.client_id === clientId);
-  if (!brand) throw new Error('Brand profile not found');
+  if (!brand) throw new Error('Business profile not found');
   return brand;
 }
 

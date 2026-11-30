@@ -50,7 +50,7 @@ export function slugify(name: string) {
   return name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 50);
 }
 
-export const clientIdSchema = z.string().regex(/^[a-z0-9-]{2,50}$/, "Brand ID must be 2–50 lowercase letters, numbers or dashes");
+export const clientIdSchema = z.string().regex(/^[a-z0-9-]{2,50}$/, "Business ID must be 2–50 lowercase letters, numbers or dashes");
 
 /** Brand field limits, shared by the form (counters, maxLength) and server validation. */
 export const BRAND_LIMITS = {
@@ -60,7 +60,7 @@ export const BRAND_LIMITS = {
 } as const;
 /** Field names as users see them in the forms. */
 export const FIELD_LABELS: Record<string, string> = {
-  client_id: "Brand ID", name: "Brand name", description: "Description", audience: "Audience", tone: "Tone of voice",
+  client_id: "Business ID", name: "Business name", description: "Description", audience: "Audience", tone: "Tone of voice",
   colours: "Brand colours", website: "Website", rules: "Rules (things to avoid)", platforms: "Platforms", language: "Language",
   timezone: "Timezone", image_aspect_ratio: "Image shape", ghl_accounts: "Connected social accounts", prompt: "Campaign brief", image_posts: "Images",
   video_posts: "Videos", start_date: "Plan posts from", video_seconds: "Video length", schedule_at: "Post at",
@@ -103,7 +103,7 @@ export const VIDEO_FINISH_DEFAULTS = { music_volume: "15%", subtitles: true, vid
 
 export const brandSchema = z.object({
   client_id: clientIdSchema,
-  name: limited("name").trim().min(1, "Brand name is required"),
+  name: limited("name").trim().min(1, "Business name is required"),
   description: limited("description").optional(),
   audience: limited("audience").optional(),
   tone: limited("tone").optional(),
