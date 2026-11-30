@@ -247,6 +247,64 @@ export function decodedSize(data: string) {
   return Math.floor((clean.length * 3) / 4) - padding;
 }
 
+/** Most images and videos one campaign can hold (enough for 30 days of daily posts). */
+export const MAX_CAMPAIGN_IMAGES = 31;
+export const MAX_CAMPAIGN_VIDEOS = 10;
+/** Days a campaign's posting times can be spread over. */
+export const PLAN_DAYS = [7, 14, 30] as const;
+/** What the customer mainly wants from social media; the content service shapes every campaign around it. */
+export const GOALS = ["awareness", "enquiries", "leads", "sales", "engagement"] as const;
+export type Goal = (typeof GOALS)[number];
+/** The kind of post (from the content service's plan and on every post). */
+export const POST_TYPES = ["educational", "authority", "lead_generation", "customer_focused", "behind_the_scenes", "social_proof", "offer", "conversation"] as const;
+export type PostType = (typeof POST_TYPES)[number];
+export const POST_TYPE_LABELS: Record<PostType, string> = {
+  educational: "Educational", authority: "Authority", lead_generation: "Lead generation", customer_focused: "Customer-focused",
+  behind_the_scenes: "Behind the scenes", social_proof: "Social proof", offer: "Offer", conversation: "Conversation starter",
+};
+/** Readable name for a post type, including ones added later by the content service. */
+export const postTypeLabel = (t?: string | null) =>
+  !t ? "" : (POST_TYPE_LABELS as Record<string, string>)[t] ?? t.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+/** One row of a plan's calendar: what goes out on which day. */
+export const planRowSchema = z.object({
+  date: z.string().min(8).max(40),
+  post_type: z.string().min(1).max(40),
+  media: z.enum(["image", "video"]),
+  topic: z.string().max(1000).optional(),
+  platforms: z.array(z.string().max(40)).max(20).optional(),
+});
+export type PlanRow = z.infer<typeof planRowSchema>;
+export const approvedPlanSchema = z.object({
+  focus: z.string().max(1000),
+  calendar: z.array(planRowSchema).min(1).max(MAX_CAMPAIGN_IMAGES + MAX_CAMPAIGN_VIDEOS),
+});
+export type ApprovedPlan = z.infer<typeof approvedPlanSchema>;
+/** Ask the content service to recommend a plan (nothing is created). */
+export const planRequestSchema = z
+  .object({
+    client_id: clientIdSchema,
+    goal: z.enum(GOALS),
+    plan_days: z.union([z.literal(7), z.literal(14), z.literal(30)]),
+    start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    image_posts: z.number().int().min(0).max(MAX_CAMPAIGN_IMAGES).optional(),
+    video_posts: z.number().int().min(0).max(MAX_CAMPAIGN_VIDEOS).optional(),
+    posts_per_week: z.number().int().min(1).max(14).optional(),
+    platforms: z.array(z.enum(SM_PLATFORMS)).optional(),
+    prompt: z.string().trim().max(10000).optional(),
+  })
+  .refine((p) => p.posts_per_week || (p.image_posts ?? 0) + (p.video_posts ?? 0) >= 1, "Ask for at least one post");
+export type PlanResult = {
+  focus: string;
+  mix: { post_type: string; count: number; why?: string | null }[];
+  calendar: PlanRow[];
+};
+/** How many images and videos an approved calendar holds. */
+export const planCounts = (calendar: PlanRow[]) => ({
+  images: calendar.filter((r) => r.media === "image").length,
+  videos: calendar.filter((r) => r.media === "video").length,
+});
+
 /** Video engines for new campaigns. Revisions always use Gemini for now. */
 export const VIDEO_PROVIDERS = ["gemini", "claude"] as const;
 export type VideoProvider = (typeof VIDEO_PROVIDERS)[number];
@@ -255,8 +313,8 @@ export const jobSchema = z
   .object({
     client_id: clientIdSchema,
     prompt: z.string().trim().min(3, "Campaign brief must be at least 3 characters").max(10000, "Campaign brief must be 10,000 characters or fewer"),
-    image_posts: z.number().int().min(0).max(10, "Images must be 10 or fewer"),
-    video_posts: z.number().int().min(0).max(5, "Videos must be 5 or fewer"),
+    image_posts: z.number().int().min(0).max(MAX_CAMPAIGN_IMAGES, `Images must be ${MAX_CAMPAIGN_IMAGES} or fewer`),
+    video_posts: z.number().int().min(0).max(MAX_CAMPAIGN_VIDEOS, `Videos must be ${MAX_CAMPAIGN_VIDEOS} or fewer`),
     platforms: z.array(z.enum(SM_PLATFORMS)).optional(),
     start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     image_aspect_ratio: z.enum(SM_RATIOS).optional(),
@@ -264,6 +322,10 @@ export const jobSchema = z
     video_seconds: z.union([z.literal(8), z.literal(30)]).optional(),
     // Which engine makes the videos: "gemini" (default when left out) or "claude" (animated explainer videos).
     video_provider: z.enum(VIDEO_PROVIDERS).optional(),
+    // How many days the posting times are spread over from start_date (the content service's default is 14).
+    plan_days: z.union([z.literal(7), z.literal(14), z.literal(30)]).optional(),
+    // The plan the customer approved (from sm/plan); each post follows its calendar row.
+    approved_plan: approvedPlanSchema.optional(),
     // Optional files (images, PDFs) the AI should match: up to 5, uploaded first with POST /sm/reference.
     references: z.array(referenceSchema).max(REFERENCE_MAX_FILES, `Attach ${REFERENCE_MAX_FILES} references or fewer`).optional(),
   })
@@ -335,13 +397,24 @@ export function friendlyEditError(error?: string | null): string | null {
   const text = (error ?? "").replace(/\s+/g, " ").trim();
   return !text || looksTechnical(text) ? null : text;
 }
+/** Where one post stands on one social account in Social Planner. */
+export type PublishPlatform = {
+  platform: string; account_name?: string | null;
+  status: "draft" | "scheduled" | "published" | "partial" | "failed" | "deleted" | string;
+  ghl_status?: string | null; scheduled_at?: string | null; published_at?: string | null;
+  error?: string | null; post_url?: string | null; checked_at?: string | null;
+};
 export type Post = {
   post_id: string; type: "image" | "video"; status: "generating" | "ready" | "failed";
   title?: string; caption?: string; hashtags?: string[]; platforms?: string[]; scheduled_for?: string;
   media?: { kind: "image" | "video" | "thumbnail"; url: string; mime_type?: string; seconds?: number }[]; error?: string | null;
   stage?: string | null;
-  /** "published" arrives once n8n reports the post went live in Social Planner. */
-  publish_status?: "scheduled" | "draft" | "partial" | "failed" | "published" | null; publish_error?: string | null;
+  /** Kept up to date from Social Planner every 15 minutes (or straight away with sm/publish/sync). */
+  publish_status?: "scheduled" | "draft" | "partial" | "failed" | "published" | "deleted" | null; publish_error?: string | null;
+  /** One entry per social account the post was sent to. */
+  publish_platforms?: PublishPlatform[] | null;
+  /** The kind of post, e.g. educational or offer (see POST_TYPES). */
+  post_type?: string | null;
   ghl_post_ids?: GhlPostRef[] | null; publish_requested_at?: string | null;
   /** "editing" while a change runs, "failed" when it didn't work (edit_error says why), null when idle. */
   edit_status?: "editing" | "failed" | null; edit_error?: string | null;

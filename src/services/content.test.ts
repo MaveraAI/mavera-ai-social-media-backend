@@ -6,7 +6,7 @@ import type { Collections } from '@/lib/db/mongo.server';
 const { sm } = vi.hoisted(() => ({ sm: vi.fn() }));
 vi.mock('@/lib/mavera/sm-api.server', () => ({ smRequest: sm }));
 vi.mock('@/lib/db/mongo.server', () => ({ withTransaction: <T>(fn: (s: never) => Promise<T>) => fn(undefined as never) }));
-const { revisePost, setPostVersion, uploadReference, createJob, referenceBelongsTo, getJob } = await import('./content');
+const { revisePost, setPostVersion, uploadReference, createJob, referenceBelongsTo, getJob, planContent, syncPublishStatus } = await import('./content');
 
 type Doc = Record<string, any>;
 const matches = (doc: Doc, filter: Doc): boolean => Object.entries(filter).every(([k, v]) =>
@@ -139,5 +139,38 @@ describe('reference uploads', () => {
     const ref = { url: 'https://x.supabase.co/storage/v1/object/public/sm-media/refs/acme/1_menu.pdf', mime_type: 'application/pdf', name: 'menu.pdf', note: 'our menu' };
     await createJob(ctx(), { client_id: 'acme', prompt: 'Coffee in our shop', image_posts: 1, video_posts: 0, references: [ref] });
     expect(sm).toHaveBeenCalledWith('sm/create-content', { method: 'POST', body: expect.objectContaining({ references: [ref] }) });
+  });
+});
+
+describe('onboarding plans and publish status', () => {
+  const planInput = { client_id: 'acme', goal: 'enquiries', plan_days: 14, start_date: '2026-12-01', image_posts: 10, video_posts: 2, platforms: ['facebook'] };
+  it('asks the content service for a plan for a business the user can access, and creates nothing', async () => {
+    sm.mockResolvedValue({ focus: 'Enquiries', mix: [], calendar: [] });
+    await expect(planContent(ctx(), planInput)).resolves.toMatchObject({ focus: 'Enquiries' });
+    expect(sm).toHaveBeenCalledWith('sm/plan', { method: 'POST', body: expect.objectContaining({ goal: 'enquiries', plan_days: 14 }) });
+    expect(sm).toHaveBeenCalledTimes(1);
+    await expect(planContent(ctx('someone-else'), planInput)).rejects.toThrow();
+    await expect(planContent(ctx(), { ...planInput, goal: 'fame' })).rejects.toThrow();
+  });
+  it('reserves exactly the posts in an approved plan and sends the plan on', async () => {
+    sm.mockResolvedValue({ status: 'planning', job_id: 'job_9_new' });
+    const c = ctx();
+    const calendar = [
+      { date: '2026-12-01', post_type: 'educational', media: 'image', topic: 'Brunch' },
+      { date: '2026-12-03', post_type: 'offer', media: 'video', topic: 'Weekend offer' },
+      { date: '2026-12-05', post_type: 'authority', media: 'image', topic: 'Our roasters' },
+    ];
+    // The counts in the request are ignored: the calendar decides (2 images, 1 video).
+    await createJob(c, { client_id: 'acme', prompt: 'Plan', image_posts: 9, video_posts: 0, plan_days: 7, approved_plan: { focus: 'Enquiries', calendar } });
+    expect(sm).toHaveBeenCalledWith('sm/create-content', { method: 'POST', body: expect.objectContaining({ image_posts: 2, video_posts: 1, plan_days: 7, approved_plan: { focus: 'Enquiries', calendar } }) });
+    expect(c.db.reservations.rows[0]).toMatchObject({ requested: 1, images: 2 });
+  });
+  it('refreshes publish status only for campaigns the user can access', async () => {
+    sm.mockImplementation(async (path: string) => path.startsWith('sm/job?') ? job([image]) : { ok: true });
+    await syncPublishStatus(ctx(), { job_id: 'job_1_abc' });
+    expect(sm).toHaveBeenCalledWith('sm/publish/sync', { method: 'POST', body: { job_id: 'job_1_abc' } });
+    sm.mockClear();
+    await expect(syncPublishStatus(ctx('someone-else'), { job_id: 'job_1_abc' })).rejects.toThrow();
+    expect(sm).not.toHaveBeenCalledWith('sm/publish/sync', expect.anything());
   });
 });

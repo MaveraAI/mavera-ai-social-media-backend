@@ -6,7 +6,7 @@ import type { Collections } from '@/lib/db/mongo.server';
 import { withTransaction } from '@/lib/db/mongo.server';
 import { defaultPlan } from '@/lib/mavera/plans.server';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
-import { REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, publishSchema, reviseSchema, validate, versionSchema, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
+import { REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
 import { monthKey } from '@/lib/mavera/tenant-shared';
 import { accountForClient, requireAgency, reserveVideos, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
 
@@ -129,6 +129,13 @@ export async function createJob(ctx: AuthContext, input: unknown) {
   // References must be files uploaded for this brand (the content service stores them under refs/<client_id>/).
   if (data.references?.some((r) => !referenceBelongsTo(r.url, data.client_id))) throw new Error('Attach files uploaded for this business only');
   if (data.references && !data.references.length) delete data.references;
+  // An approved plan decides the numbers: the content service makes one post per calendar row, so the
+  // allowance is reserved for exactly those.
+  if (data.approved_plan) {
+    const counts = planCounts(data.approved_plan.calendar);
+    data.image_posts = counts.images;
+    data.video_posts = counts.videos;
+  }
   const reservation = await reserveVideos(db, withTransaction, userId, account.id, data.video_posts, data.image_posts);
   try {
     const result = await sm<{ status: string; job_id: string }>('sm/create-content', { method: 'POST', body: data });
@@ -143,6 +150,23 @@ export async function createJob(ctx: AuthContext, input: unknown) {
     await db.reservations.updateOne({ id: reservation, state: 'reserved' }, { $set: { state: 'uncertain' } });
     throw e;
   }
+}
+
+/**
+ * The content service's recommended plan for a campaign: focus, mix of post types and a calendar. Nothing is
+ * created and no allowance is used; the customer approves it first and then sends it with createJob.
+ */
+export async function planContent(ctx: AuthContext, input: unknown) {
+  const data = validate(planRequestSchema)(input);
+  await accountForClient(ctx.db, ctx.userId, data.client_id);
+  return sm<PlanResult>('sm/plan', { method: 'POST', body: data });
+}
+
+/** Ask the content service to check Social Planner now for this campaign's posts (it also checks every 15 minutes). */
+export async function syncPublishStatus(ctx: AuthContext, input: unknown) {
+  const data = validate(z.object({ job_id: z.string().regex(/^[A-Za-z0-9_-]{3,100}$/) }))(input);
+  await jobForAccount(ctx.db, ctx.userId, data.job_id);
+  return sm<{ ok?: boolean }>('sm/publish/sync', { method: 'POST', body: { job_id: data.job_id } });
 }
 
 export async function listJobs(ctx: AuthContext, input: unknown) {
