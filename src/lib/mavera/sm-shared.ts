@@ -190,6 +190,19 @@ export const publishSchema = z.object({
   schedule_at: z.string().max(40).regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/, "Choose a valid date and time").optional(),
   platforms: z.array(z.enum(PUBLISH_PLATFORMS)).min(1).max(8).optional(),
 }).refine((d) => !!d.post_ids || !!d.job_id, "Choose posts or a job to publish");
+/** Move a post that is already scheduled in Social Planner (one platform, or all when none is given). */
+export const rescheduleSchema = z.object({
+  job_id: z.string().regex(/^[A-Za-z0-9_-]{3,100}$/),
+  post_id: z.string().regex(/^[A-Za-z0-9_-]{3,120}$/),
+  schedule_at: z.string().max(40).regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/, "Choose a valid date and time"),
+  platform: z.enum(PUBLISH_PLATFORMS).optional(),
+});
+/** Take a scheduled post off Social Planner (one platform, or all when none is given). It can be scheduled again later. */
+export const cancelScheduleSchema = z.object({
+  job_id: z.string().regex(/^[A-Za-z0-9_-]{3,100}$/),
+  post_id: z.string().regex(/^[A-Za-z0-9_-]{3,120}$/),
+  platform: z.enum(PUBLISH_PLATFORMS).optional(),
+});
 /** Post ids look like "<job_id>_p<NN>", so the campaign a post belongs to can be found from its id. */
 export const postIdSchema = z.string().regex(/^[A-Za-z0-9_-]{3,120}$/, "Invalid post");
 export const jobIdFromPostId = (postId: string) => postId.replace(/_p\d+$/, "");
