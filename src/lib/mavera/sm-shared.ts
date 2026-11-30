@@ -340,7 +340,8 @@ export type Post = {
   title?: string; caption?: string; hashtags?: string[]; platforms?: string[]; scheduled_for?: string;
   media?: { kind: "image" | "video" | "thumbnail"; url: string; mime_type?: string; seconds?: number }[]; error?: string | null;
   stage?: string | null;
-  publish_status?: "scheduled" | "draft" | "partial" | "failed" | null; publish_error?: string | null;
+  /** "published" arrives once n8n reports the post went live in Social Planner. */
+  publish_status?: "scheduled" | "draft" | "partial" | "failed" | "published" | null; publish_error?: string | null;
   ghl_post_ids?: GhlPostRef[] | null; publish_requested_at?: string | null;
   /** "editing" while a change runs, "failed" when it didn't work (edit_error says why), null when idle. */
   edit_status?: "editing" | "failed" | null; edit_error?: string | null;
