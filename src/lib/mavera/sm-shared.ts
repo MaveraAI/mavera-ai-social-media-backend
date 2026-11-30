@@ -415,6 +415,11 @@ export type Post = {
   publish_platforms?: PublishPlatform[] | null;
   /** The kind of post, e.g. educational or offer (see POST_TYPES). */
   post_type?: string | null;
+  /** Claude Director videos: the story and the independent quality check. */
+  director?: {
+    logline?: string | null; pattern?: string | null; style?: string | null; voice?: string | null;
+    qa?: { status?: "QA_PASSED" | "NEEDS_REVIEW" | "QA_UNVERIFIED" | string | null; scores?: Record<string, number> | null; summary?: string | null } | null;
+  } | null;
   ghl_post_ids?: GhlPostRef[] | null; publish_requested_at?: string | null;
   /** "editing" while a change runs, "failed" when it didn't work (edit_error says why), null when idle. */
   edit_status?: "editing" | "failed" | null; edit_error?: string | null;
