@@ -48,7 +48,7 @@ export async function importExistingBrands(ctx: AuthContext) {
     } })), { ordered: false });
   } catch (error) {
     console.error('importExistingBrands failed', error);
-    throw new Error('Could not assign existing brands');
+    throw new Error('Could not assign existing businesses');
   }
   for (const account of await visibleAccounts(db, userId)) {
     const { jobs } = await sm<{ jobs: Job[] }>(`sm/jobs?client_id=${encodeURIComponent(account.client_id)}&limit=100`);
@@ -81,14 +81,14 @@ export async function saveBrand(ctx: AuthContext, input: unknown) {
   else {
     agency = await requireAgency(db, userId);
     const upstream = await sm<{ brands: Brand[] }>(`sm/brands?client_id=${encodeURIComponent(data.client_id)}`);
-    if (upstream.brands.length) throw new Error('This Brand ID already exists. Import existing brands or choose another name.');
+    if (upstream.brands.length) throw new Error('This Business ID already exists. Import existing businesses or choose another name.');
   }
   if (data.timezone) { try { new Intl.DateTimeFormat('en', { timeZone: data.timezone }).format(); } catch { throw new Error('Choose a valid timezone'); } }
   // n8n assigns the GHL sub-account and user itself a few seconds after saving (ghl_status).
   const saved = (await sm<{ ok: boolean; brand: Brand }>('sm/brands', { method: 'POST', body: data })).brand;
   if (agency) {
     await db.subAccounts.insertOne({ id: crypto.randomUUID(), agency_id: agency, client_id: data.client_id, name: data.name, timezone: data.timezone || 'Europe/London', monthly_video_limit: defaultVideoLimit(), monthly_image_limit: defaultImageLimit(), created_at: new Date() })
-      .catch(() => { throw new Error('Brand saved but sub-account assignment needs administrator attention'); });
+      .catch(() => { throw new Error('Business saved but sub-account assignment needs administrator attention'); });
   } else {
     await db.subAccounts.updateOne({ client_id: data.client_id }, { $set: { name: data.name, ...(data.timezone ? { timezone: data.timezone } : {}) } })
       .catch(() => { throw new Error('Could not update sub-account settings'); });
@@ -127,7 +127,7 @@ export async function createJob(ctx: AuthContext, input: unknown) {
   const { db, userId } = ctx;
   const account = await accountForClient(db, userId, data.client_id);
   // References must be files uploaded for this brand (the content service stores them under refs/<client_id>/).
-  if (data.references?.some((r) => !referenceBelongsTo(r.url, data.client_id))) throw new Error('Attach files uploaded for this brand only');
+  if (data.references?.some((r) => !referenceBelongsTo(r.url, data.client_id))) throw new Error('Attach files uploaded for this business only');
   if (data.references && !data.references.length) delete data.references;
   const reservation = await reserveVideos(db, withTransaction, userId, account.id, data.video_posts, data.image_posts);
   try {
