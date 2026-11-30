@@ -7,7 +7,7 @@ import { sendMail } from '@/lib/mail.server';
 import { invitationEmail } from '@/lib/email-template.server';
 import { invitationState } from '@/lib/mavera/invitation-state';
 import { validate } from '@/lib/mavera/sm-shared';
-import { monthKey, remaining, type MonthlyUsage } from '@/lib/mavera/tenant-shared';
+import { ASSISTANT_NAME_MAX, monthKey, remaining, type MonthlyUsage } from '@/lib/mavera/tenant-shared';
 import { imagesUsed } from '@/lib/mavera/tenant.server';
 import { accountById, acceptInvitationFor, changeMemberAccess, iso, requireAgency, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
 import { isAllowedOrigin } from '@/config';
@@ -63,6 +63,16 @@ export async function setVideoLimit(ctx: AuthContext, input: unknown) {
   await ctx.db.subAccounts.updateOne({ id: account.id }, { $set: { monthly_video_limit: data.limit, ...(data.image_limit !== undefined ? { monthly_image_limit: data.image_limit } : {}) } })
     .catch(() => { throw new Error('Could not save video allowance'); });
   return { ok: true };
+}
+
+/** Name the business's AI Social Growth Manager (business admins). An empty name goes back to the default. */
+export async function setAssistantName(ctx: AuthContext, input: unknown) {
+  const data = validate(z.object({ account_id: id, name: z.string().trim().max(ASSISTANT_NAME_MAX, `Keep the name to ${ASSISTANT_NAME_MAX} characters or fewer`) }))(input);
+  const account = await accountById(ctx.db, ctx.userId, data.account_id, true);
+  const name = data.name || null;
+  await ctx.db.subAccounts.updateOne({ id: account.id }, { $set: { assistant_name: name } })
+    .catch(() => { throw new Error('Could not save the name'); });
+  return { ok: true, assistant_name: name };
 }
 
 export async function accountPeople(ctx: AuthContext, input: unknown) {

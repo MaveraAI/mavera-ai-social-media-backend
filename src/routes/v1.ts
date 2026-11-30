@@ -18,6 +18,9 @@ v1.post('/me/tour-completed', async (c) => c.json(await tenant.completeTour(c.va
 v1.get('/accounts/:accountId/usage', async (c) => c.json(await tenant.accountUsage(c.var.auth, { account_id: c.req.param('accountId') })));
 v1.put('/accounts/:accountId/video-limit', async (c) =>
   c.json(await tenant.setVideoLimit(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId') })));
+// { name } -> the business's name for its AI Social Growth Manager ("" = default)
+v1.put('/accounts/:accountId/assistant-name', async (c) =>
+  c.json(await tenant.setAssistantName(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId') })));
 v1.get('/accounts/:accountId/people', async (c) => c.json(await tenant.accountPeople(c.var.auth, { account_id: c.req.param('accountId') })));
 v1.post('/accounts/:accountId/members/:userId', async (c) =>
   c.json(await tenant.changeMember(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId'), user_id: c.req.param('userId') })));

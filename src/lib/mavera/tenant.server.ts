@@ -20,6 +20,7 @@ export function toSubAccount(doc: SubAccountDoc): SubAccount & { created_at: str
     timezone: doc.timezone,
     monthly_video_limit: doc.monthly_video_limit,
     monthly_image_limit: doc.monthly_image_limit ?? defaultPlan().monthly_image_limit,
+    assistant_name: doc.assistant_name ?? null,
     created_at: new Date(doc.created_at).toISOString(),
   };
 }

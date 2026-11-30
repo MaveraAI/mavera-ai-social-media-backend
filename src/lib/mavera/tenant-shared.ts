@@ -1,4 +1,10 @@
-export type SubAccount = { id: string; agency_id: string; client_id: string; name: string; timezone: string; monthly_video_limit: number; monthly_image_limit: number };
+export type SubAccount = {
+  id: string; agency_id: string; client_id: string; name: string; timezone: string; monthly_video_limit: number; monthly_image_limit: number;
+  /** What the business calls its AI Social Growth Manager (chosen in onboarding); null = the default name. */
+  assistant_name?: string | null;
+};
+/** Longest name for the AI Social Growth Manager. */
+export const ASSISTANT_NAME_MAX = 40;
 /** Allowances every brand gets unless the agency changes them. */
 export const DEFAULT_MONTHLY_LIMITS = { videos: 10, images: 30 } as const;
 export type AccessRole = 'admin' | 'member';
