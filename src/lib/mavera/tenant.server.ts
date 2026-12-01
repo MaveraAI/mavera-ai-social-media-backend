@@ -25,6 +25,7 @@ export function toSubAccount(doc: SubAccountDoc): SubAccount & { created_at: str
     products: doc.products ?? ['socials'],
     subscription_status: doc.subscription_status ?? 'active',
     monthly_voice_minutes: doc.monthly_voice_minutes ?? 0,
+    ...(doc.managed_videos ? { managed_videos: true } : {}),
     created_at: new Date(doc.created_at).toISOString(),
   };
 }

@@ -10,6 +10,7 @@ import { missingQuestions } from './director-questions';
 import { BRAND_LIMITS, directorRequestSchema, type DirectorQuestion, REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, rescheduleSchema, cancelScheduleSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
 import { hasProduct, monthKey, type SubAccount } from '@/lib/mavera/tenant-shared';
 import { maybeSendContentAlert } from '@/services/content-alerts';
+import { productionForJob, startProduction } from '@/services/production';
 import { accountForClient, requireAgency, reserveVideos, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
 
 const defaultVideoLimit = () => defaultPlan().monthly_video_limit;
@@ -151,8 +152,14 @@ export async function createJob(ctx: AuthContext, input: unknown) {
     data.video_posts = counts.videos;
   }
   const reservation = await reserveVideos(db, withTransaction, userId, account.id, data.video_posts, data.image_posts);
+  // Managed videos: the content service keeps a place for each video but doesn't make it; our team does.
+  const managed = !!account.managed_videos && data.video_posts > 0;
   try {
-    const result = await sm<{ status: string; job_id: string }>('sm/create-content', { method: 'POST', body: data });
+    const result = await sm<{ status: string; job_id: string }>('sm/create-content', { method: 'POST', body: managed ? { ...data, managed_videos: true } : data });
+    if (managed) {
+      await startProduction(db, { jobId: result.job_id, account, brief: data.prompt, direction: data.direction, videos: data.video_posts, platforms: data.platforms, userId })
+        .catch((error: unknown) => console.error('[production] Could not start production for', result.job_id, error));
+    }
     const tracked = await Promise.all([
       db.jobs.insertOne({ job_id: result.job_id, sub_account_id: account.id, created_at: new Date() }).then(() => true, () => false),
       db.reservations.updateOne({ id: reservation }, { $set: { job_id: result.job_id, state: 'accepted' } }).then(() => true, () => false),
@@ -273,7 +280,9 @@ export async function getJob(ctx: AuthContext, input: unknown) {
       { $set: { state: 'done', charged: ready('video'), images_charged: ready('image') } },
     );
   }
-  return result;
+  // Videos made by our team: the production overview (each stage, how far it has got, when it'll be ready).
+  const production = await productionForJob(ctx.db, data.job_id);
+  return production ? { ...result, production } : result;
 }
 
 export async function loadGhlAccounts(ctx: AuthContext, input: unknown) {
@@ -292,6 +301,9 @@ export async function revisePost(ctx: AuthContext, input: unknown) {
   requireSocials(account);
   const post = result.posts.find((p) => p.post_id === data.post_id);
   if (!post) throw new Error('Post not found in this campaign');
+  if (post.type === 'video' && await productionForJob(ctx.db, jobIdFromPostId(data.post_id))) {
+    throw new Error('Changes to this video are made by our production team. Reply to your "video is ready" email and we will take care of it.');
+  }
   if (post.edit_status === 'editing') throw new Error('This post is already being changed. Please wait until it finishes.');
   if (data.mode === 'edit' && post.status !== 'ready') throw new Error('Only ready posts can be edited. Use Regenerate instead.');
   if (data.mode === 'regenerate' && post.status === 'generating') throw new Error('This post is still being created. Please wait until it finishes.');
