@@ -18,8 +18,7 @@ export const PLAN_LABELS: Record<string, string> = {
   solo: 'Mavera Front Desk Solo',
   solo_socials: 'Mavera Front Desk Solo + Socials',
   growth_team: 'Mavera Front Desk Growth Team',
-  compact_starter: 'Mavera Compact Starter',
-  compact_professional: 'Mavera Compact Professional',
+  compact: 'Mavera Compact',
 };
 /** What a business's plan opens. Businesses from before plans have Socials. */
 export const productsOf = (account: { products?: PlatformProduct[] | null | undefined }): PlatformProduct[] => account.products ?? ['socials'];

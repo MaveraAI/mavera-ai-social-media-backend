@@ -123,43 +123,40 @@ export type WelcomeInfo = {
   name?: string | null; brandName?: string | null;
   /** The plan bought on mavera.ai/pricing; the email says what it includes. Socials when missing. */
   plan?: PlanId;
-  videos?: number; images?: number; voiceMinutes?: number; tokens?: number;
+  videos?: number; images?: number; voiceMinutes?: number; phoneNumbers?: number; outreach?: number;
 };
 
 type WelcomeCopy = { product: string; subject: string; title: string; intro: string; ticks: string[]; steps: string[] };
 const PASSWORD_STEP = 'Choose your password using the button below.';
 
-/** What each plan's welcome email says, named as on mavera.ai/pricing: Mavera Front Desk (Solo, Socials, Solo + Socials,
- * Growth Team) and Mavera Compact (Starter, Professional). */
-const SOCIAL_TICKS = ['On-brand images, videos and captions from a simple brief', 'Your own photos and PDFs as references', 'Scheduled posting to your connected social accounts'];
-const COMPACT_INTRO = 'Your business now has one coordinated AI team. Choose a password and your AI Coordinator connects specialist agents across calls, content and chat, so work moves with fewer gaps.';
-const COMPACT_STEPS = [PASSWORD_STEP, 'Tell us about your business once: every agent uses it.', 'Connect your phone number and social accounts, then meet your AI Coordinator in Mavera Chat.'];
+/** What each plan's welcome email says, from the Mavera subscription structure (Front Desk, Social, Growth Team, Compact). */
+const RECEPTIONIST = 'An AI voice receptionist that answers every call, books appointments and sends you a summary';
+const SOCIAL = 'AI videos, images and captions from a simple brief, scheduled to your social accounts';
+const GROWTH_STEPS = [PASSWORD_STEP, 'Tell us about your business once: every part of your AI team uses it.', 'Connect your phone number, calendar and social accounts.'];
 const welcomeCopy = (product: string, intro: string, ticks: string[], steps: string[]): WelcomeCopy =>
   ({ product, subject: `Set up your ${product} account`, title: `Welcome to ${product}`, intro, ticks, steps });
 
 const WELCOME_COPY: Record<PlanId, WelcomeCopy> = {
   socials: welcomeCopy('Mavera Front Desk Socials',
     'Your Mavera Front Desk Socials account is ready. Choose a password and you can start creating on-brand images and videos straight away.',
-    SOCIAL_TICKS,
+    [SOCIAL, 'AI content research: ideas and topics for your business', 'Social scheduling across Instagram, Facebook, TikTok, LinkedIn, X, YouTube, Threads and Pinterest'],
     [PASSWORD_STEP, 'Add your brand details: tone of voice, audience, colours and logo.', 'Connect your social accounts and create your first campaign.']),
   solo: welcomeCopy('Mavera Front Desk Solo',
     'Your Mavera Front Desk Solo account is ready. Choose a password and set up your AI receptionist, so every call is answered, day and night.',
-    ['AI call answering and enquiry capture, 24/7', 'Appointments booked and call summaries sent to you', 'A clear next step for every caller'],
-    [PASSWORD_STEP, 'Tell us about your business: opening hours, services and the questions callers ask.', 'Set up your AI receptionist and connect your phone number.']),
+    [RECEPTIONIST, 'Your own UK phone number', 'Calendar integration, so callers book straight into your diary'],
+    [PASSWORD_STEP, 'Tell us about your business: opening hours, services and the questions callers ask.', 'Set up your AI receptionist and connect your calendar.']),
   solo_socials: welcomeCopy('Mavera Front Desk Solo + Socials',
     'Your account is ready with **Solo** and **Socials**. Choose one password for both: your AI receptionist answers your calls, and your AI social team creates your content.',
-    ['AI call answering, appointments and call summaries', 'On-brand images, videos and captions from a simple brief', 'Scheduled posting to your connected social accounts'],
+    [RECEPTIONIST, 'Your own UK phone number and calendar integration', SOCIAL, 'AI content research and social scheduling'],
     [PASSWORD_STEP, 'Tell us about your business once: your AI receptionist and your content both use it.', 'Set up your AI receptionist, connect your social accounts and create your first campaign.']),
   growth_team: welcomeCopy('Mavera Front Desk Growth Team',
-    'Your Mavera Front Desk Growth Team is ready. Choose a password and your AI team starts turning enquiries and conversations into organised follow-ups and consistent engagement.',
-    ['Social content and campaign coordination', 'WhatsApp, website and social response flows', 'Follow-ups for enquiries already in your system', 'AI call answering, appointments and call summaries'],
-    [PASSWORD_STEP, 'Tell us about your business once: every part of your AI team uses it.', 'Connect your phone number, social accounts and messaging channels.']),
-  compact_starter: welcomeCopy('Mavera Compact Starter', COMPACT_INTRO,
-    ['Core specialist AI agents for calls, content and chat', 'Mavera Chat: your AI Coordinator, on hand whenever you need it', 'Everyday business reporting and standard workflows', 'Essential business integrations and standard customer support'],
-    COMPACT_STEPS),
-  compact_professional: welcomeCopy('Mavera Compact Professional', COMPACT_INTRO,
-    ['More specialist AI agents for calls, content and chat', 'Mavera Chat: your AI Coordinator, on hand whenever you need it', 'Custom workflows, advanced automations and deeper reporting', 'Advanced business integrations and priority customer support'],
-    COMPACT_STEPS),
+    'Your Mavera Front Desk Growth Team is ready. Choose a password and your AI team starts answering calls, creating content, replying to comments and finding new leads.',
+    [`${RECEPTIONIST}, on your own UK number`, `${SOCIAL}, with AI content research`, 'Automated social engagement: comments and DM responses', 'AI outreach and lead discovery', 'Advanced automation and Mavera Chat'],
+    GROWTH_STEPS),
+  compact: welcomeCopy('Mavera Compact',
+    'Your business now has one coordinated AI team. Choose a password and your AI answers calls, creates content, engages your audience and finds new leads, so work moves with fewer gaps.',
+    ['Everything in Growth Team: AI receptionist, social content, engagement and outreach', 'Twice the AI videos and images', 'Advanced automation and Mavera Chat', 'API integrations with the tools you already use'],
+    [PASSWORD_STEP, 'Tell us about your business once: every agent uses it.', 'Connect your phone number, calendar and social accounts, then meet your AI in Mavera Chat.']),
 };
 
 const count = (n: number) => n.toLocaleString('en-GB');
@@ -169,7 +166,8 @@ function allowanceLines(info: WelcomeInfo) {
   if (info.videos) lines.push(`${count(info.videos)} videos per month`);
   if (info.images) lines.push(`${count(info.images)} images per month`);
   if (info.voiceMinutes) lines.push(`${count(info.voiceMinutes)} voice minutes per month`);
-  if (info.tokens) lines.push(`${count(info.tokens)} automation tokens per month`);
+  if (info.phoneNumbers) lines.push(info.phoneNumbers === 1 ? '1 UK phone number' : `${info.phoneNumbers} UK phone numbers`);
+  if (info.outreach) lines.push(`Outreach to ${count(info.outreach)} people per month`);
   return lines;
 }
 

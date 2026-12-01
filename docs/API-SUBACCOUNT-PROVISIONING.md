@@ -35,7 +35,7 @@ Locally: `http://localhost:3000/api/public/v1/subaccounts/create`
 | `brand_name` | Yes | 1–120 characters, with at least 2 letters or numbers |
 | `client_id` | No | Permanent brand ID: 2–50 lowercase letters, numbers or dashes. Generated from `brand_name` when omitted (`John's Clothing Brand` → `john-s-clothing-brand`), the same rule as the brand form. |
 | `timezone` | No | IANA timezone, e.g. `Europe/London` (the default) |
-| `plan` | No | The plan bought on mavera.ai/pricing: `socials`, `solo`, `solo_socials`, `growth_team`, `compact_starter` or `compact_professional` (see Plans). `socials` when omitted. |
+| `plan` | No | The plan bought on mavera.ai/pricing: `solo` (Front Desk), `socials`, `solo_socials`, `growth_team` or `compact` (see Plans). `socials` when omitted. |
 | `stripe_customer_id` | No | The Stripe customer who paid (`cus_...`). Recommended: later plan changes find the business by it. One business per Stripe customer. |
 
 ## What gets created
@@ -65,7 +65,8 @@ Steps 1–3 run in one database transaction. If step 4 fails, steps 1–3 are un
     "monthly_image_limit": 30,
     "products": ["socials"],
     "monthly_voice_minutes": 0,
-    "monthly_automation_tokens": 750,
+    "phone_numbers": 0,
+    "monthly_outreach_people": 0,
     "password_setup_email_sent": true
   }
 }
@@ -92,23 +93,22 @@ All responses use `{ "success": false, "message": "..." }` for errors.
 
 Send the plan from the Stripe checkout. Each plan opens parts of the platform and sets the monthly allowances:
 
-| `plan` | Opens | Videos / images | Voice minutes | Automation tokens |
-|---|---|---|---|---|
-| `socials` | Social | 10 / 30 | 0 | 750 |
-| `solo` | Front Desk | 0 / 0 | 30 | 500 |
-| `solo_socials` | Social + Front Desk | 10 / 30 | 30 | 1,250 |
-| `growth_team` | Social + Front Desk | 10 / 30 | 300 | 4,000 |
-| `compact_starter` | Social + Front Desk + Mavera Chat | 10 / 30 | 500 | 10,000 |
-| `compact_professional` | Social + Front Desk + Mavera Chat | 10 / 30 | 1,250 | 25,000 |
+| `plan` | Opens | Videos / images | Voice minutes | UK numbers | Outreach / month | Extra minutes |
+|---|---|---|---|---|---|---|
+| `solo` (Front Desk) | Front Desk | 0 / 0 | 30 | 1 | – | 25p |
+| `socials` | Social | 10 / 30 | – | – | – | – |
+| `solo_socials` | Front Desk + Social | 10 / 30 | 30 | 1 | – | 25p |
+| `growth_team` | Front Desk + Social + Mavera Chat | 10 / 30 | 300 | 1 | 4,000 people | TBC |
+| `compact` | Front Desk + Social + Mavera Chat | 20 / 60 | 1,000 | 1 | 4,000 people | TBC |
 
-Video and image allowances follow `DEFAULT_MONTHLY_VIDEO_LIMIT` and `DEFAULT_MONTHLY_IMAGE_LIMIT`. The welcome email names the plan as on the pricing page (for example "Welcome to Mavera Front Desk Solo", "Welcome to Mavera Compact Professional"). Still to confirm: Compact minutes (we were also told 1,000) and whether Solo + Socials is simply both allowances together.
+Growth Team and Compact also include automated social engagement (comments and DM responses), AI outreach and lead discovery and advanced automation; Compact adds API integrations. The welcome email names the plan as on the pricing page (for example "Welcome to Mavera Front Desk Solo", "Welcome to Mavera Compact").
 
 ## Plan changes: `POST /api/public/v1/subscriptions/update`
 
 Call this from Stripe webhooks when a subscription is upgraded, downgraded, renewed, fails to pay or is cancelled. Same `Authorization` header and rate limit as above.
 
 ```json
-{ "stripe_customer_id": "cus_123", "plan": "compact_professional", "status": "active", "event_time": "2026-12-01T10:00:00Z" }
+{ "stripe_customer_id": "cus_123", "plan": "compact", "status": "active", "event_time": "2026-12-01T10:00:00Z" }
 ```
 
 | Field | Required | Rules |

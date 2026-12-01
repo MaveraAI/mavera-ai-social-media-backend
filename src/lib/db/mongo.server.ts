@@ -26,7 +26,8 @@ export type SubAccountDoc = {
   /** What the plan opens: socials, front_desk, chat. */
   products?: Product[];
   monthly_voice_minutes?: number;
-  monthly_automation_tokens?: number;
+  phone_numbers?: number;
+  monthly_outreach_people?: number;
   /** Stripe customer the purchase came from; one business per customer. */
   stripe_customer_id?: string | null;
   /** From Stripe: active, past_due (still open while payment is retried) or cancelled (allowances set to 0). */

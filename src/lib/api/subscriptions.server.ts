@@ -61,7 +61,7 @@ export async function updateSubscription(db: Collections, input: SubscriptionUpd
       data: {
         account_id: doc.id, client_id: doc.client_id, applied, plan: doc.plan ?? 'socials', status: doc.subscription_status ?? 'active',
         products: doc.products ?? ['socials'], monthly_video_limit: doc.monthly_video_limit, monthly_image_limit: doc.monthly_image_limit ?? null,
-        monthly_voice_minutes: doc.monthly_voice_minutes ?? 0, monthly_automation_tokens: doc.monthly_automation_tokens ?? null,
+        monthly_voice_minutes: doc.monthly_voice_minutes ?? 0, phone_numbers: doc.phone_numbers ?? 0, monthly_outreach_people: doc.monthly_outreach_people ?? 0,
       },
     },
   });
@@ -79,7 +79,8 @@ export async function updateSubscription(db: Collections, input: SubscriptionUpd
     monthly_video_limit: cancelled ? 0 : plan.monthly_video_limit,
     monthly_image_limit: cancelled ? 0 : plan.monthly_image_limit,
     monthly_voice_minutes: cancelled ? 0 : plan.monthly_voice_minutes,
-    monthly_automation_tokens: cancelled ? 0 : plan.monthly_automation_tokens,
+    phone_numbers: plan.phone_numbers,
+    monthly_outreach_people: cancelled ? 0 : plan.monthly_outreach_people,
     ...(input.stripe_customer_id && !account.stripe_customer_id ? { stripe_customer_id: input.stripe_customer_id } : {}),
   };
   await db.subAccounts.updateOne({ id: account.id }, { $set: changes });

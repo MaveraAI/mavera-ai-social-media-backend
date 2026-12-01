@@ -32,22 +32,21 @@ function db() {
 const update = (d: ReturnType<typeof db>, body: Doc, now = new Date('2026-12-02T10:00:00Z')) => updateSubscription(d, parseSubscriptionUpdate(body), now);
 
 describe('plans', () => {
-  it('gives each plan its products and allowances from the pricing page', () => {
-    expect(planFor('socials', {})).toMatchObject({ products: ['socials'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 0 });
-    expect(planFor('solo', {})).toMatchObject({ products: ['front_desk'], monthly_video_limit: 0, monthly_image_limit: 0, monthly_voice_minutes: 30 });
-    expect(planFor('solo_socials', {})).toMatchObject({ products: ['socials', 'front_desk'], monthly_video_limit: 10, monthly_voice_minutes: 30 });
-    expect(planFor('growth_team', {})).toMatchObject({ products: ['socials', 'front_desk'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 300 });
-    expect(planFor('compact_starter', {})).toMatchObject({ products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 500, monthly_automation_tokens: 10000 });
-    expect(planFor('compact_professional', {})).toMatchObject({ products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 1250, monthly_automation_tokens: 25000 });
+  it('gives each plan its products and allowances from the subscription structure', () => {
+    expect(planFor('solo')).toMatchObject({ label: 'Mavera Front Desk Solo', products: ['front_desk'], monthly_video_limit: 0, monthly_image_limit: 0, monthly_voice_minutes: 30, phone_numbers: 1, monthly_outreach_people: 0, extra_minute_pence: 25 });
+    expect(planFor('socials')).toMatchObject({ products: ['socials'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 0, phone_numbers: 0 });
+    expect(planFor('solo_socials')).toMatchObject({ products: ['socials', 'front_desk'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 30, phone_numbers: 1 });
+    expect(planFor('growth_team')).toMatchObject({ products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 300, phone_numbers: 1, monthly_outreach_people: 4000, extra_minute_pence: null });
+    expect(planFor('compact')).toMatchObject({ label: 'Mavera Compact', products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 20, monthly_image_limit: 60, monthly_voice_minutes: 1000, phone_numbers: 1, monthly_outreach_people: 4000 });
   });
 });
 
 describe('plan changes from Stripe', () => {
   it('upgrades the business found by its Stripe customer to the new plan and its allowances', async () => {
     const d = db();
-    const r = await update(d, { stripe_customer_id: 'cus_A1', plan: 'compact_professional', status: 'active' });
-    expect(r.body.data).toMatchObject({ account_id: 'a1', applied: true, plan: 'compact_professional', status: 'active', products: ['socials', 'front_desk', 'chat'], monthly_voice_minutes: 1250 });
-    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'compact_professional', monthly_video_limit: 10, monthly_voice_minutes: 1250, monthly_automation_tokens: 25000 });
+    const r = await update(d, { stripe_customer_id: 'cus_A1', plan: 'compact', status: 'active' });
+    expect(r.body.data).toMatchObject({ account_id: 'a1', applied: true, plan: 'compact', status: 'active', products: ['socials', 'front_desk', 'chat'], monthly_voice_minutes: 1000, monthly_outreach_people: 4000 });
+    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'compact', monthly_video_limit: 20, monthly_image_limit: 60, monthly_voice_minutes: 1000, phone_numbers: 1, monthly_outreach_people: 4000 });
   });
 
   it('finds the business by its owner email and links the Stripe customer the first time', async () => {

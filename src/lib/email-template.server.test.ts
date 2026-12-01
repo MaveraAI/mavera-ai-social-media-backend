@@ -56,33 +56,36 @@ describe('branded emails', () => {
 
 describe('welcome email per plan', () => {
   it('names the plan as on the pricing page and lists what it includes, with its allowances', () => {
-    const solo = welcomeEmail('https://x/reset', { name: 'Sara Khan', plan: 'solo', videos: 0, images: 0, voiceMinutes: 30, tokens: 500 });
+    const solo = welcomeEmail('https://x/reset', { name: 'Sara Khan', plan: 'solo', videos: 0, images: 0, voiceMinutes: 30, phoneNumbers: 1, outreach: 0 });
     expect(solo.subject).toBe('Set up your Mavera Front Desk Solo account');
     expect(solo.html).toContain('Welcome to Mavera Front Desk Solo, Sara');
-    expect(solo.html).toContain('AI call answering and enquiry capture, 24/7');
+    expect(solo.html).toContain('An AI voice receptionist that answers every call');
     expect(solo.html).toContain('30 voice minutes per month');
-    expect(solo.html).toContain('500 automation tokens per month');
+    expect(solo.html).toContain('1 UK phone number');
     expect(solo.html).not.toContain('videos per month');
+    expect(solo.html).not.toContain('tokens');
 
-    const both = welcomeEmail('https://x/reset', { plan: 'solo_socials', videos: 10, images: 30, voiceMinutes: 30, tokens: 1250 });
+    const social = welcomeEmail('https://x/reset', { plan: 'socials', videos: 10, images: 30 });
+    expect(social.html).toContain('Social scheduling across Instagram, Facebook, TikTok, LinkedIn, X, YouTube, Threads and Pinterest');
+    expect(social.html).not.toContain('phone number');
+
+    const both = welcomeEmail('https://x/reset', { plan: 'solo_socials', videos: 10, images: 30, voiceMinutes: 30, phoneNumbers: 1 });
     expect(both.subject).toBe('Set up your Mavera Front Desk Solo + Socials account');
     expect(both.html).toContain('<strong>Solo</strong> and <strong>Socials</strong>');
-    expect(both.html).toContain('10 videos per month');
-    expect(both.html).toContain('1,250 automation tokens per month');
 
-    const growth = welcomeEmail('https://x/reset', { plan: 'growth_team', videos: 10, images: 30, voiceMinutes: 300 });
+    const growth = welcomeEmail('https://x/reset', { plan: 'growth_team', videos: 10, images: 30, voiceMinutes: 300, phoneNumbers: 1, outreach: 4000 });
     expect(growth.subject).toBe('Set up your Mavera Front Desk Growth Team account');
-    expect(growth.html).toContain('WhatsApp, website and social response flows');
+    expect(growth.html).toContain('Automated social engagement: comments and DM responses');
+    expect(growth.html).toContain('AI outreach and lead discovery');
+    expect(growth.html).toContain('Advanced automation and Mavera Chat');
+    expect(growth.html).toContain('Outreach to 4,000 people per month');
 
-    const starter = welcomeEmail('https://x/reset', { name: 'Sara', plan: 'compact_starter', videos: 10, images: 30, voiceMinutes: 500, tokens: 10000 });
-    expect(starter.subject).toBe('Set up your Mavera Compact Starter account');
-    expect(starter.html).toContain('Welcome to Mavera Compact Starter, Sara');
-    expect(starter.html).toContain('500 voice minutes per month');
-    expect(starter.text).toContain('10,000 automation tokens per month');
-
-    const pro = welcomeEmail('https://x/reset', { plan: 'compact_professional', videos: 10, images: 30, voiceMinutes: 1250, tokens: 25000 });
-    expect(pro.subject).toBe('Set up your Mavera Compact Professional account');
-    expect(pro.html).toContain('priority customer support');
-    expect(pro.html).toContain('1,250 voice minutes per month');
+    const compact = welcomeEmail('https://x/reset', { name: 'Sara', plan: 'compact', videos: 20, images: 60, voiceMinutes: 1000, phoneNumbers: 1, outreach: 4000 });
+    expect(compact.subject).toBe('Set up your Mavera Compact account');
+    expect(compact.html).toContain('Welcome to Mavera Compact, Sara');
+    expect(compact.html).toContain('API integrations with the tools you already use');
+    expect(compact.html).toContain('20 videos per month');
+    expect(compact.html).toContain('60 images per month');
+    expect(compact.html).toContain('1,000 voice minutes per month');
   });
 });
