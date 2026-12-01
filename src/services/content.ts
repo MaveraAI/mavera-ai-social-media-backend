@@ -192,33 +192,55 @@ export async function readWebsite(ctx: AuthContext, input: unknown): Promise<{ p
   return { profile };
 }
 
-// ---------- The AI director: questions about how the videos should look ----------
+// ---------- The AI director: questions only about what the idea is missing ----------
 
-/** Asked when the content service can't write questions for this idea (not set up yet, slow or down). */
-export const DIRECTOR_FALLBACK: DirectorQuestion[] = [
-  { id: 'hook', question: 'How should we stop the scroll?', options: ['A slow-motion close-up', 'Bold words on screen', 'A real reaction', 'Start with the result'] },
-  { id: 'story', question: 'How should it unfold?', options: ['Behind the scenes', 'Before and after', 'A quick tour', 'One hero moment'] },
-  { id: 'look', question: 'What should it feel like?', options: ['Warm and inviting', 'Bright and energetic', 'Moody and cinematic', 'Clean and premium'] },
-  { id: 'finish', question: 'How should it end?', options: ['Your logo', 'A clear call to action', 'The offer on screen'] },
+/** The details a video needs, in order of importance, how to spot them in a brief, and what to ask when they're missing. */
+const DIRECTOR_ASPECTS: Array<{ question: DirectorQuestion; covered: RegExp }> = [
+  {
+    question: { id: 'hook', question: 'How should we stop the scroll?', options: ['A slow-motion close-up', 'Bold words on screen', 'A real reaction', 'Start with the result'] },
+    covered: /\b(open(s|ing)? (with|on)|start(s|ing)? (with|on)|begin(s|ning)? (with|on)|first (shot|scene|second)|hook|opening shot)\b/i,
+  },
+  {
+    question: { id: 'look', question: 'What should it feel like?', options: ['Warm and inviting', 'Bright and energetic', 'Moody and cinematic', 'Clean and premium'] },
+    covered: /\b(cosy|cozy|warm|cinematic|moody|bright|energetic|calm|premium|luxur\w*|minimal\w*|vibrant|playful|fun|elegant|rustic|vintage|retro|modern|dramatic|soft|bold|aesthetic|vibe|mood|style|look and feel|colou?rs?|tone)\b/i,
+  },
+  {
+    question: { id: 'finish', question: 'How should it end?', options: ['Your logo', 'A clear call to action', 'The offer on screen'] },
+    covered: /\b(end(s|ing)? (with|on)|call to action|cta|visit|book(ing)?|order|buy|shop now|sign up|apply|call us|ring us|dm us|message us|link in bio|website|come in|come (and|&) (see|try|visit)|logo)\b/i,
+  },
+  {
+    question: { id: 'people', question: "Who's on screen?", options: ['Your team at work', 'Happy customers', 'The product on its own', 'Hands only, close up'] },
+    covered: /\b(people|person|team|staff|customer(s)?|client(s)?|barista|chef|stylist|owner|presenter|model|me|myself|our (team|staff)|kids|family|hands|product (only|shots?)|no people)\b/i,
+  },
 ];
 
-/** Keeps only well-formed questions from the content service: 2-5 questions, each with 2-5 short options. */
+/** What a brief leaves out, as the questions to ask: up to 3, most important first; none when it covers everything. */
+export function missingQuestions(brief: string): DirectorQuestion[] {
+  return DIRECTOR_ASPECTS.filter((a) => !a.covered.test(brief)).map((a) => a.question).slice(0, 3);
+}
+
+/**
+ * Keeps only well-formed questions from the content service: up to 3, each with 2-5 short options. An empty list is a
+ * valid answer (the idea already covers everything); null means the reply couldn't be used.
+ */
 export function cleanDirectorQuestions(raw: unknown): DirectorQuestion[] | null {
-  const list = Array.isArray((raw as { questions?: unknown })?.questions) ? (raw as { questions: unknown[] }).questions : [];
+  const raw_list = (raw as { questions?: unknown })?.questions;
+  if (!Array.isArray(raw_list)) return null;
   const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : '');
-  const questions = list.flatMap((q, i) => {
+  const questions = raw_list.flatMap((q, i) => {
     const item = (q ?? {}) as Record<string, unknown>;
     const question = text(item['question'], 120);
     const options = (Array.isArray(item['options']) ? item['options'] : []).map((o) => text(o, 80)).filter(Boolean).slice(0, 5);
     const id = text(item['id'], 40).toLowerCase().replace(/[^a-z0-9_-]/g, '') || `q${i + 1}`;
     return question && options.length >= 2 ? [{ id, question, options }] : [];
-  }).slice(0, 5);
-  return questions.length >= 2 ? questions : null;
+  }).slice(0, 3);
+  return raw_list.length && !questions.length ? null : questions;
 }
 
 /**
- * The AI director's questions for this idea (sm/video/director-questions), written by AI for the customer's brief.
- * Falls back to good built-in questions so the step always works; nothing is created and no allowance is used.
+ * The AI director reads the customer's idea and asks only about what it's missing (0-3 questions): written by AI in
+ * the content service (sm/video/director-questions), or, when that isn't there yet, slow or fails, our own check of
+ * the brief. No questions means the idea is complete and the videos are made straight away.
  */
 export async function directorQuestions(ctx: AuthContext, input: unknown): Promise<{ questions: DirectorQuestion[]; source: 'ai' | 'built_in' }> {
   const data = validate(directorRequestSchema)(input);
@@ -228,9 +250,9 @@ export async function directorQuestions(ctx: AuthContext, input: unknown): Promi
     const questions = cleanDirectorQuestions(result);
     if (questions) return { questions, source: 'ai' };
   } catch (error) {
-    console.warn('[director] Using the built-in questions', error instanceof Error ? error.message : error);
+    console.warn('[director] Using our own check of the brief', error instanceof Error ? error.message : error);
   }
-  return { questions: DIRECTOR_FALLBACK, source: 'built_in' };
+  return { questions: missingQuestions(data.brief), source: 'built_in' };
 }
 
 /**
