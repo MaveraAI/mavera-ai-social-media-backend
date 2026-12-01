@@ -38,6 +38,7 @@ v1.get('/brands', async (c) => {
   return c.json(await content.listBrands(c.var.auth, clientId ? { client_id: clientId } : {}));
 });
 v1.post('/brands', async (c) => c.json(await content.saveBrand(c.var.auth, await readJson(c))));
+v1.post('/brands/website', async (c) => c.json(await content.readWebsite(c.var.auth, await readJson(c))));
 v1.post('/brands/import', async (c) => c.json(await content.importExistingBrands(c.var.auth)));
 v1.get('/brands/:clientId/ghl-accounts', async (c) => c.json(await content.loadGhlAccounts(c.var.auth, { client_id: c.req.param('clientId') })));
 
