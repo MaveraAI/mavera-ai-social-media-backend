@@ -25,7 +25,8 @@ export function toSubAccount(doc: SubAccountDoc): SubAccount & { created_at: str
     products: doc.products ?? ['socials'],
     subscription_status: doc.subscription_status ?? 'active',
     monthly_voice_minutes: doc.monthly_voice_minutes ?? 0,
-    ...(doc.managed_videos ? { managed_videos: true } : {}),
+    // Our team makes every video unless an agency admin has switched it off for this business.
+    ...(doc.managed_videos === false ? { managed_videos: false } : {}),
     created_at: new Date(doc.created_at).toISOString(),
   };
 }

@@ -98,6 +98,25 @@ export function newRequestEmail(doc: Pick<ProductionDoc, 'business' | 'client_id
   });
 }
 
+/** The customer's email when their video goes into production: how long it takes and when it'll be ready. */
+export function inProductionEmail(business: string, videos: number, due: Date, timezone: string, url: string) {
+  const plural = videos === 1 ? 'video' : 'videos';
+  const when = due.toLocaleString('en-GB', { timeZone: timezone, weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', hour12: true });
+  return renderEmail({
+    subject: `Your ${plural} ${videos === 1 ? 'is' : 'are'} in production`,
+    preheader: `Estimated delivery: up to ${PRODUCTION_HOURS} hours. Good things take time.`,
+    eyebrow: 'Final production underway',
+    title: `Your ${plural} ${videos === 1 ? 'is' : 'are'} in production`,
+    intro: `Your first previews for **${business}** have landed, and our AI creative team is now taking ${videos === 1 ? 'your video' : 'your videos'} from generated to genuinely worth watching. Good things take time.`,
+    card: {
+      label: 'Estimated delivery', title: `Up to ${PRODUCTION_HOURS} hours`, subtitle: `Ready by ${when}`,
+      ticks: ['Creative Director: campaign planning (1 hour)', 'Scriptwriter: scripts and storytelling (2 hours)', 'Visual Artist: images and scene previews (2 hours)', 'Video Artist: video generation (5 hours)', 'Video Editor & QA: editing and final checks (2 hours)'],
+    },
+    button: { label: 'See what the AI team is creating', url },
+    smallPrint: "You can leave at any time: your progress is saved, and we'll email you again as soon as it's ready.",
+  });
+}
+
 /** The customer's email when the video is ready. */
 export function readyEmail(business: string, videos: number, url: string) {
   const plural = videos === 1 ? 'video is' : 'videos are';
@@ -135,6 +154,11 @@ export async function startProduction(db: Collections, input: {
   await db.productions.insertOne(doc);
   const mail = newRequestEmail(doc, `${primaryFrontendUrl()}/production?request=${doc.id}`);
   for (const to of productionTeamEmails()) await deliver({ to, ...mail });
+  // The customer: their video is in production, with how long it takes.
+  if (user?.email) {
+    const tz = (await db.subAccounts.findOne({ id: input.account.id }).catch(() => null))?.timezone ?? 'Europe/London';
+    await deliver({ to: user.email, ...inProductionEmail(doc.business, doc.videos, doc.due_at, tz, `${primaryFrontendUrl()}/workspace?job=${encodeURIComponent(doc.job_id)}`) });
+  }
   return doc;
 }
 
