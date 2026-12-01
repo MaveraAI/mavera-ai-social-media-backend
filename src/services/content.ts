@@ -6,7 +6,7 @@ import type { Collections } from '@/lib/db/mongo.server';
 import { withTransaction } from '@/lib/db/mongo.server';
 import { defaultPlan } from '@/lib/mavera/plans.server';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
-import { BRAND_LIMITS, REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, rescheduleSchema, cancelScheduleSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
+import { BRAND_LIMITS, directorRequestSchema, type DirectorQuestion, REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, rescheduleSchema, cancelScheduleSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
 import { hasProduct, monthKey, type SubAccount } from '@/lib/mavera/tenant-shared';
 import { maybeSendContentAlert } from '@/services/content-alerts';
 import { accountForClient, requireAgency, reserveVideos, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
@@ -190,6 +190,47 @@ export async function readWebsite(ctx: AuthContext, input: unknown): Promise<{ p
     profile[field] = value.trim().slice(0, BRAND_LIMITS[field]);
   }
   return { profile };
+}
+
+// ---------- The AI director: questions about how the videos should look ----------
+
+/** Asked when the content service can't write questions for this idea (not set up yet, slow or down). */
+export const DIRECTOR_FALLBACK: DirectorQuestion[] = [
+  { id: 'hook', question: 'How should we stop the scroll?', options: ['A slow-motion close-up', 'Bold words on screen', 'A real reaction', 'Start with the result'] },
+  { id: 'story', question: 'How should it unfold?', options: ['Behind the scenes', 'Before and after', 'A quick tour', 'One hero moment'] },
+  { id: 'look', question: 'What should it feel like?', options: ['Warm and inviting', 'Bright and energetic', 'Moody and cinematic', 'Clean and premium'] },
+  { id: 'finish', question: 'How should it end?', options: ['Your logo', 'A clear call to action', 'The offer on screen'] },
+];
+
+/** Keeps only well-formed questions from the content service: 2-5 questions, each with 2-5 short options. */
+export function cleanDirectorQuestions(raw: unknown): DirectorQuestion[] | null {
+  const list = Array.isArray((raw as { questions?: unknown })?.questions) ? (raw as { questions: unknown[] }).questions : [];
+  const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : '');
+  const questions = list.flatMap((q, i) => {
+    const item = (q ?? {}) as Record<string, unknown>;
+    const question = text(item['question'], 120);
+    const options = (Array.isArray(item['options']) ? item['options'] : []).map((o) => text(o, 80)).filter(Boolean).slice(0, 5);
+    const id = text(item['id'], 40).toLowerCase().replace(/[^a-z0-9_-]/g, '') || `q${i + 1}`;
+    return question && options.length >= 2 ? [{ id, question, options }] : [];
+  }).slice(0, 5);
+  return questions.length >= 2 ? questions : null;
+}
+
+/**
+ * The AI director's questions for this idea (sm/video/director-questions), written by AI for the customer's brief.
+ * Falls back to good built-in questions so the step always works; nothing is created and no allowance is used.
+ */
+export async function directorQuestions(ctx: AuthContext, input: unknown): Promise<{ questions: DirectorQuestion[]; source: 'ai' | 'built_in' }> {
+  const data = validate(directorRequestSchema)(input);
+  requireSocials(await accountForClient(ctx.db, ctx.userId, data.client_id));
+  try {
+    const result = await sm<unknown>('sm/video/director-questions', { method: 'POST', body: data, timeoutMs: 20_000 });
+    const questions = cleanDirectorQuestions(result);
+    if (questions) return { questions, source: 'ai' };
+  } catch (error) {
+    console.warn('[director] Using the built-in questions', error instanceof Error ? error.message : error);
+  }
+  return { questions: DIRECTOR_FALLBACK, source: 'built_in' };
 }
 
 /**
