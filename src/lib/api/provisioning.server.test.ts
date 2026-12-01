@@ -167,6 +167,6 @@ describe('plans bought on mavera.ai', () => {
     const base = parseProvisionInput({ user_name: 'John Doe', email: 'john@example.com', brand_name: 'Brand' });
     const expected = createHash('sha256').update(JSON.stringify(['John Doe', 'john@example.com', 'Brand', null, null])).digest('hex');
     expect(requestHash(base)).toBe(expected);
-    expect(requestHash({ ...base, plan: 'compact' })).not.toBe(expected);
+    expect(requestHash({ ...base, plan: 'compact_starter' })).not.toBe(expected);
   });
 });

@@ -35,7 +35,7 @@ Locally: `http://localhost:3000/api/public/v1/subaccounts/create`
 | `brand_name` | Yes | 1–120 characters, with at least 2 letters or numbers |
 | `client_id` | No | Permanent brand ID: 2–50 lowercase letters, numbers or dashes. Generated from `brand_name` when omitted (`John's Clothing Brand` → `john-s-clothing-brand`), the same rule as the brand form. |
 | `timezone` | No | IANA timezone, e.g. `Europe/London` (the default) |
-| `plan` | No | The plan bought on mavera.ai/pricing: `socials`, `solo`, `solo_socials`, `growth_team` or `compact` (see Plans). `socials` when omitted. |
+| `plan` | No | The plan bought on mavera.ai/pricing: `socials`, `solo`, `solo_socials`, `growth_team`, `compact_starter` or `compact_professional` (see Plans). `socials` when omitted. |
 | `stripe_customer_id` | No | The Stripe customer who paid (`cus_...`). Recommended: later plan changes find the business by it. One business per Stripe customer. |
 
 ## What gets created
@@ -98,16 +98,17 @@ Send the plan from the Stripe checkout. Each plan opens parts of the platform an
 | `solo` | Front Desk | 0 / 0 | 30 | 500 |
 | `solo_socials` | Social + Front Desk | 10 / 30 | 30 | 1,250 |
 | `growth_team` | Social + Front Desk | 10 / 30 | 300 | 4,000 |
-| `compact` | Social + Front Desk + Mavera Chat | 10 / 30 | 1,000 | 10,000 |
+| `compact_starter` | Social + Front Desk + Mavera Chat | 10 / 30 | 500 | 10,000 |
+| `compact_professional` | Social + Front Desk + Mavera Chat | 10 / 30 | 1,250 | 25,000 |
 
-Video and image allowances follow `DEFAULT_MONTHLY_VIDEO_LIMIT` and `DEFAULT_MONTHLY_IMAGE_LIMIT`. Still to confirm: Compact minutes (the pricing page shows 500 for Starter and 1,250 for Professional) and whether Solo + Socials is simply both allowances together.
+Video and image allowances follow `DEFAULT_MONTHLY_VIDEO_LIMIT` and `DEFAULT_MONTHLY_IMAGE_LIMIT`. The welcome email names the plan as on the pricing page (for example "Welcome to Mavera Front Desk Solo", "Welcome to Mavera Compact Professional"). Still to confirm: Compact minutes (we were also told 1,000) and whether Solo + Socials is simply both allowances together.
 
 ## Plan changes: `POST /api/public/v1/subscriptions/update`
 
 Call this from Stripe webhooks when a subscription is upgraded, downgraded, renewed, fails to pay or is cancelled. Same `Authorization` header and rate limit as above.
 
 ```json
-{ "stripe_customer_id": "cus_123", "plan": "compact", "status": "active", "event_time": "2026-12-01T10:00:00Z" }
+{ "stripe_customer_id": "cus_123", "plan": "compact_professional", "status": "active", "event_time": "2026-12-01T10:00:00Z" }
 ```
 
 | Field | Required | Rules |

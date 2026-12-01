@@ -37,16 +37,17 @@ describe('plans', () => {
     expect(planFor('solo', {})).toMatchObject({ products: ['front_desk'], monthly_video_limit: 0, monthly_image_limit: 0, monthly_voice_minutes: 30 });
     expect(planFor('solo_socials', {})).toMatchObject({ products: ['socials', 'front_desk'], monthly_video_limit: 10, monthly_voice_minutes: 30 });
     expect(planFor('growth_team', {})).toMatchObject({ products: ['socials', 'front_desk'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 300 });
-    expect(planFor('compact', {})).toMatchObject({ products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 1000 });
+    expect(planFor('compact_starter', {})).toMatchObject({ products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 500, monthly_automation_tokens: 10000 });
+    expect(planFor('compact_professional', {})).toMatchObject({ products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 1250, monthly_automation_tokens: 25000 });
   });
 });
 
 describe('plan changes from Stripe', () => {
   it('upgrades the business found by its Stripe customer to the new plan and its allowances', async () => {
     const d = db();
-    const r = await update(d, { stripe_customer_id: 'cus_A1', plan: 'compact', status: 'active' });
-    expect(r.body.data).toMatchObject({ account_id: 'a1', applied: true, plan: 'compact', status: 'active', products: ['socials', 'front_desk', 'chat'], monthly_voice_minutes: 1000 });
-    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'compact', monthly_video_limit: 10, monthly_voice_minutes: 1000, monthly_automation_tokens: 10000 });
+    const r = await update(d, { stripe_customer_id: 'cus_A1', plan: 'compact_professional', status: 'active' });
+    expect(r.body.data).toMatchObject({ account_id: 'a1', applied: true, plan: 'compact_professional', status: 'active', products: ['socials', 'front_desk', 'chat'], monthly_voice_minutes: 1250 });
+    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'compact_professional', monthly_video_limit: 10, monthly_voice_minutes: 1250, monthly_automation_tokens: 25000 });
   });
 
   it('finds the business by its owner email and links the Stripe customer the first time', async () => {

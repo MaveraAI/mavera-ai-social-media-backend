@@ -33,10 +33,11 @@ export function defaultPlan(env: Record<string, string | undefined> = process.en
 // ---------- Paid plans (mavera.ai/pricing) ----------
 // What each plan unlocks and its monthly allowances. Stripe purchases send the plan name to the provisioning API
 // (and plan changes to /subscriptions/update). Video and image allowances follow DEFAULT_MONTHLY_*_LIMIT.
-// Still to confirm with the business: Compact minutes (1,000 here; the pricing page shows 500 for Starter and
-// 1,250 for Professional) and whether Solo + Socials is simply both allowances together.
+// Mavera Front Desk has the options Solo, Socials, Solo + Socials and Growth Team; Mavera Compact has Starter and
+// Professional. Voice minutes and tokens are the pricing page's. Still to confirm with the business: Compact minutes
+// (we were also told 1,000) and whether Solo + Socials is simply both allowances together.
 
-export const PLAN_IDS = ['socials', 'solo', 'solo_socials', 'growth_team', 'compact'] as const;
+export const PLAN_IDS = ['socials', 'solo', 'solo_socials', 'growth_team', 'compact_starter', 'compact_professional'] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
 /** The parts of the platform a plan opens: Social, Front Desk (AI call answering) and Mavera Chat. */
 export type Product = 'socials' | 'front_desk' | 'chat';
@@ -50,11 +51,12 @@ export type PaidPlan = Plan & {
 };
 
 const CATALOGUE: Record<PlanId, { label: string; products: Product[]; content: boolean; monthly_voice_minutes: number; monthly_automation_tokens: number }> = {
-  socials: { label: 'Mavera Socials', products: ['socials'], content: true, monthly_voice_minutes: 0, monthly_automation_tokens: 750 },
-  solo: { label: 'Mavera Solo', products: ['front_desk'], content: false, monthly_voice_minutes: 30, monthly_automation_tokens: 500 },
-  solo_socials: { label: 'Mavera Solo + Socials', products: ['socials', 'front_desk'], content: true, monthly_voice_minutes: 30, monthly_automation_tokens: 1250 },
-  growth_team: { label: 'Mavera Growth Team', products: ['socials', 'front_desk'], content: true, monthly_voice_minutes: 300, monthly_automation_tokens: 4000 },
-  compact: { label: 'Mavera Compact', products: ['socials', 'front_desk', 'chat'], content: true, monthly_voice_minutes: 1000, monthly_automation_tokens: 10000 },
+  socials: { label: 'Mavera Front Desk Socials', products: ['socials'], content: true, monthly_voice_minutes: 0, monthly_automation_tokens: 750 },
+  solo: { label: 'Mavera Front Desk Solo', products: ['front_desk'], content: false, monthly_voice_minutes: 30, monthly_automation_tokens: 500 },
+  solo_socials: { label: 'Mavera Front Desk Solo + Socials', products: ['socials', 'front_desk'], content: true, monthly_voice_minutes: 30, monthly_automation_tokens: 1250 },
+  growth_team: { label: 'Mavera Front Desk Growth Team', products: ['socials', 'front_desk'], content: true, monthly_voice_minutes: 300, monthly_automation_tokens: 4000 },
+  compact_starter: { label: 'Mavera Compact Starter', products: ['socials', 'front_desk', 'chat'], content: true, monthly_voice_minutes: 500, monthly_automation_tokens: 10000 },
+  compact_professional: { label: 'Mavera Compact Professional', products: ['socials', 'front_desk', 'chat'], content: true, monthly_voice_minutes: 1250, monthly_automation_tokens: 25000 },
 };
 
 /** A paid plan with its allowances. Plans without Social content get no videos or images. */
