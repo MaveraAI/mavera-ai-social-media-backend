@@ -35,6 +35,9 @@ function ctx(memberOf = 'acc-1') {
   return { db, userId: 'me', user: { id: 'me', email: 'me@example.com', emailVerified: true } } as AuthContext & { db: typeof db };
 }
 const job = (posts: Doc[]) => ({ job: { job_id: 'job_1_abc', client_id: 'acme' }, done: true, posts });
+/** The content service when creating content: the business profile (filled in unless given), then the new job. */
+const contentService = (brand: Doc = { client_id: 'acme', name: 'Acme', description: 'An independent cafe', audience: 'Local families' }) =>
+  async (path: string) => (path.startsWith('sm/brands?') ? { brands: [brand] } : { status: 'planning', job_id: 'job_9_new' });
 const video = { post_id: 'job_1_abc_p01', type: 'video', status: 'ready' };
 const image = { post_id: 'job_1_abc_p02', type: 'image', status: 'ready' };
 
@@ -134,8 +137,15 @@ describe('reference uploads', () => {
     await expect(createJob(ctx(), input)).rejects.toThrow('Attach files uploaded for this business only');
     expect(sm).not.toHaveBeenCalled();
   });
+  it('refuses to create content while the business profile is empty, and reserves nothing', async () => {
+    const c = ctx();
+    sm.mockImplementation(contentService({ client_id: 'acme', name: 'Acme', description: null, audience: null }));
+    await expect(createJob(c, { client_id: 'acme', prompt: 'sidsi', image_posts: 1, video_posts: 1 })).rejects.toThrow('Fill in your business profile first');
+    expect(sm).not.toHaveBeenCalledWith('sm/create-content', expect.anything());
+    expect(c.db.reservations.rows).toEqual([]);
+  });
   it('sends references with the content request', async () => {
-    sm.mockResolvedValue({ status: 'planning', job_id: 'job_9_new' });
+    sm.mockImplementation(contentService());
     const ref = { url: 'https://x.supabase.co/storage/v1/object/public/sm-media/refs/acme/1_menu.pdf', mime_type: 'application/pdf', name: 'menu.pdf', note: 'our menu' };
     await createJob(ctx(), { client_id: 'acme', prompt: 'Coffee in our shop', image_posts: 1, video_posts: 0, references: [ref] });
     expect(sm).toHaveBeenCalledWith('sm/create-content', { method: 'POST', body: expect.objectContaining({ references: [ref] }) });
@@ -153,7 +163,7 @@ describe('onboarding plans and publish status', () => {
     await expect(planContent(ctx(), { ...planInput, goal: 'fame' })).rejects.toThrow();
   });
   it('reserves exactly the posts in an approved plan and sends the plan on', async () => {
-    sm.mockResolvedValue({ status: 'planning', job_id: 'job_9_new' });
+    sm.mockImplementation(contentService());
     const c = ctx();
     const calendar = [
       { date: '2026-12-01', post_type: 'educational', media: 'image', topic: 'Brunch' },

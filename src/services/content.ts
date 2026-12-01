@@ -129,6 +129,13 @@ export async function createJob(ctx: AuthContext, input: unknown) {
   // References must be files uploaded for this brand (the content service stores them under refs/<client_id>/).
   if (data.references?.some((r) => !referenceBelongsTo(r.url, data.client_id))) throw new Error('Attach files uploaded for this business only');
   if (data.references && !data.references.length) delete data.references;
+  // Every post is written from the business profile, so it must be filled in first (the app asks for it too;
+  // this also stops a page opened before that check from starting generic content).
+  const { brands } = await sm<{ brands: Brand[] }>(`sm/brands?client_id=${encodeURIComponent(data.client_id)}`);
+  const brand = (brands ?? []).find((b) => b.client_id === data.client_id);
+  if (!brand?.description?.trim() || !brand.audience?.trim()) {
+    throw new Error('Fill in your business profile first (what you do and who you are for), then create content.');
+  }
   // An approved plan decides the numbers: the content service makes one post per calendar row, so the
   // allowance is reserved for exactly those.
   if (data.approved_plan) {
