@@ -8,6 +8,7 @@ import { Hono } from 'hono';
 import { hashPassword } from 'better-auth/crypto';
 import * as p from '@/lib/api/provisioning.server';
 import { parseSubscriptionUpdate, updateSubscription } from '@/lib/api/subscriptions.server';
+import { usageReportForBilling } from '@/services/platform';
 import { sendPasswordSetupEmail } from '@/lib/auth.server';
 import { collections, isDatabaseUnavailable, withTransaction } from '@/lib/db/mongo.server';
 import { defaultPlan, planFor } from '@/lib/mavera/plans.server';
@@ -107,4 +108,19 @@ export const provisioning = new Hono();
 provisioning.post('/subaccounts/create', (c) => handleCreate(c.req.raw));
 provisioning.get('/subaccounts/create', () => fail(405, 'Use POST', {}, { Allow: 'POST' }));
 provisioning.post('/subscriptions/update', (c) => handleSubscriptionUpdate(c.req.raw));
+// GET /api/public/v1/usage?month=2026-12: Front Desk extra minutes per business and Stripe customer, for billing.
+provisioning.get('/usage', async (c) => {
+  try {
+    const db = await collections();
+    const limit = Number(process.env['PROVISIONING_RATE_LIMIT_PER_MINUTE'] || 20);
+    const rate = await p.hitRateLimit(db, `provision:${clientIp(c.req.raw)}`, Number.isFinite(limit) && limit > 0 ? limit : 20);
+    if (!rate.allowed) return fail(429, 'Too many requests. Please retry later.', {}, { 'Retry-After': String(rate.retryAfterSeconds) });
+    if (!p.provisioningConfigured()) return fail(503, 'This API is not configured yet');
+    if (!p.isAuthorized(c.req.header('authorization') ?? null)) return fail(401, 'Unauthorized: Invalid API token');
+    return json(200, { success: true, data: await usageReportForBilling(db, c.req.query('month')) });
+  } catch (error) {
+    if (error instanceof Error && /month must look like/.test(error.message)) return fail(400, error.message);
+    return failure(error, 'usage', '');
+  }
+});
 provisioning.get('/subscriptions/update', () => fail(405, 'Use POST', {}, { Allow: 'POST' }));

@@ -120,6 +120,10 @@ Call this from Stripe webhooks when a subscription is upgraded, downgraded, rene
 
 **200** returns the business with its plan, status, `products` and allowances, plus `applied`. **404** when no business matches; **409** when the email owns several businesses (send `client_id`) or the business is linked to a different Stripe customer.
 
+## Front Desk extra minutes for billing: `GET /api/public/v1/usage?month=2026-12`
+
+Same `Authorization` header. Lists every business with Front Desk for that UK month (this month when `month` is left out): `stripe_customer_id`, `plan`, `included_minutes`, `used_minutes`, `extra_minutes`, `extra_minute_pence` (25 on Front Desk; `null` while still to be decided) and `extra_pence`. Run it once the month has ended and add `extra_pence` to each customer's Stripe invoice (or report `extra_minutes` as usage on a metered price). Calls are always answered: customers can set a monthly spending cap in Front Desk, and at the cap their agent takes messages only.
+
 ## Example (cURL)
 
 ```bash

@@ -48,6 +48,8 @@ export async function frontDeskLink(ctx: AuthContext, input: unknown, env: Recor
     business_name: account.name,
     plan: account.plan ?? 'socials',
     products: account.products ?? ['socials'],
+    // Voice minutes a month the plan includes, so Front Desk can count usage against them.
+    voice_minutes: account.monthly_voice_minutes ?? 0,
     role: agencyAdmin || membership?.role === 'admin' ? 'admin' : 'member',
     profile,
   })
@@ -60,4 +62,57 @@ export async function frontDeskLink(ctx: AuthContext, input: unknown, env: Recor
     .setExpirationTime(`${TOKEN_SECONDS}s`)
     .sign(new TextEncoder().encode(secret));
   return { url: `${base}/sso${next}#token=${token}`, signed_in: true };
+}
+
+// ---------- Front Desk voice minutes (from the Front Desk API, server to server) ----------
+
+export const frontDeskApiUrl = (env: Record<string, string | undefined> = process.env) =>
+  (env['FRONTDESK_API_URL'] || 'https://voice-studio-api.solomonogbole.workers.dev').replace(/\/+$/, '');
+
+async function frontDeskInternal<T>(path: string, env: Record<string, string | undefined>): Promise<T> {
+  const secret = env['FRONTDESK_SSO_SECRET'];
+  if (!secret || secret.length < 32) throw new Error('Front Desk usage is not available yet.');
+  const res = await fetch(`${frontDeskApiUrl(env)}${path}`, { headers: { authorization: `Bearer ${secret}`, accept: 'application/json' }, signal: AbortSignal.timeout(20_000) })
+    .catch(() => { throw new Error('Could not reach Front Desk. Please try again.'); });
+  if (!res.ok) throw new Error('Front Desk usage is not available right now.');
+  return res.json() as Promise<T>;
+}
+
+export type FrontDeskUsage = {
+  linked: boolean; month?: string; included?: number | null; used?: number; extraMinutes?: number; extraMinutePence?: number | null;
+  extraPence?: number | null; level?: 'none' | 'ok' | 'warning' | 'over'; spendCapPence?: number | null; capReached?: boolean; messageOnly?: boolean;
+};
+
+/** This month's Front Desk voice minutes for a business whose plan includes Front Desk (the Socials Front Desk page). */
+export async function frontDeskUsage(ctx: AuthContext, input: unknown, env: Record<string, string | undefined> = process.env): Promise<FrontDeskUsage> {
+  const data = validate(z.object({ account_id: z.string().uuid() }))(input);
+  const account = await accountById(ctx.db, ctx.userId, data.account_id);
+  if (!hasProduct(account, 'front_desk')) return { linked: false };
+  return frontDeskInternal<FrontDeskUsage>(`/internal/usage?account=${encodeURIComponent(account.id)}`, env);
+}
+
+type ReportRow = { mavera_account_id: string; plan: string | null; included_minutes: number | null; used_minutes: number; extra_minutes: number; extra_minute_pence: number | null; extra_pence: number | null };
+
+/**
+ * The month's Front Desk extra minutes per business, with its Stripe customer, for billing through Stripe
+ * (GET /api/public/v1/usage?month=2026-12, the provisioning secret). Businesses without extra minutes are included
+ * so the totals can be checked.
+ */
+export async function usageReportForBilling(db: AuthContext['db'], month: string | undefined, env: Record<string, string | undefined> = process.env) {
+  if (month !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('month must look like 2026-12');
+  const report = await frontDeskInternal<{ month: string; accounts: ReportRow[] }>(`/internal/usage-report${month ? `?month=${month}` : ''}`, env);
+  const ids = report.accounts.map((a) => a.mavera_account_id);
+  const docs = ids.length ? await db.subAccounts.find({ id: { $in: ids } }, { projection: { _id: 0, id: 1, client_id: 1, name: 1, stripe_customer_id: 1, plan: 1 } }).toArray() : [];
+  const byId = new Map(docs.map((d) => [d.id, d]));
+  return {
+    month: report.month,
+    accounts: report.accounts.map((a) => {
+      const d = byId.get(a.mavera_account_id);
+      return {
+        account_id: a.mavera_account_id, client_id: d?.client_id ?? null, business: d?.name ?? null, stripe_customer_id: d?.stripe_customer_id ?? null,
+        plan: d?.plan ?? a.plan, included_minutes: a.included_minutes, used_minutes: a.used_minutes, extra_minutes: a.extra_minutes,
+        extra_minute_pence: a.extra_minute_pence, extra_pence: a.extra_pence,
+      };
+    }),
+  };
 }
