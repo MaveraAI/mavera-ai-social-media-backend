@@ -5,6 +5,7 @@ import { readJson, requireAuth, requireTrustedOrigin, type AppEnv } from '@/http
 import * as connections from '@/services/connections';
 import * as content from '@/services/content';
 import * as platform from '@/services/platform';
+import * as production from '@/services/production';
 import * as tenant from '@/services/tenant';
 
 export const v1 = new Hono<AppEnv>();
@@ -29,6 +30,8 @@ v1.post('/accounts/:accountId/front-desk-link', async (c) => c.json(await platfo
 // Upgrading: Stripe's customer portal (or the pricing page) for "Manage plan & billing" and the Upgrade buttons.
 v1.get('/billing', async (c) => c.json(await platform.billingLinks(c.var.auth)));
 v1.get('/accounts/:accountId/front-desk-usage', async (c) => c.json(await platform.frontDeskUsage(c.var.auth, { account_id: c.req.param('accountId') })));
+// { on } -> agency admins: videos for this business are made by our production team
+v1.put('/accounts/:accountId/managed-videos', async (c) => c.json(await production.setManagedVideos(c.var.auth, c.req.param('accountId'), await readJson(c))));
 v1.get('/accounts/:accountId/people', async (c) => c.json(await tenant.accountPeople(c.var.auth, { account_id: c.req.param('accountId') })));
 v1.post('/accounts/:accountId/members/:userId', async (c) =>
   c.json(await tenant.changeMember(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId'), user_id: c.req.param('userId') })));
@@ -91,3 +94,12 @@ v1.post('/posts/:postId/revise', async (c) =>
 // { version_id }
 v1.post('/posts/:postId/version', async (c) =>
   c.json(await content.setPostVersion(c.var.auth, { ...obj(await readJson(c)), post_id: c.req.param('postId') })));
+
+// ---------- Managed videos: the production team's page (agency admins only) ----------
+v1.get('/productions', async (c) => c.json(await production.listProductions(c.var.auth)));
+// { stage, progress (0-100) }
+v1.post('/productions/:id/stage', async (c) => c.json(await production.updateStage(c.var.auth, c.req.param('id'), await readJson(c))));
+// { index, mime_type? } -> { upload_url, method, headers, video_url }: the browser uploads the finished video straight to storage
+v1.post('/productions/:id/upload-url', async (c) => c.json(await production.videoUploadUrl(c.var.auth, c.req.param('id'), await readJson(c))));
+// { video_urls: [one https link per video] } -> attaches them to the campaign's video posts and emails the customer
+v1.post('/productions/:id/ready', async (c) => c.json(await production.markReady(c.var.auth, c.req.param('id'), await readJson(c))));

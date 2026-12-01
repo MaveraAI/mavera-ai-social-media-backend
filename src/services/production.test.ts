@@ -1,0 +1,189 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AuthContext } from '@/http';
+import type { Collections } from '@/lib/db/mongo.server';
+import { productionSummary, freshStages, type ProductionView } from '@/lib/mavera/production-shared';
+
+const { sm, sent } = vi.hoisted(() => ({ sm: vi.fn(), sent: [] as { to: string; subject: string; text: string }[] }));
+vi.mock('@/lib/mavera/sm-api.server', () => ({ smRequest: sm }));
+vi.mock('@/lib/db/mongo.server', () => ({ withTransaction: <T>(fn: (s: never) => Promise<T>) => fn(undefined as never) }));
+vi.mock('@/lib/mail.server', () => ({ sendMail: async (m: { to: string; subject: string; text: string }) => { sent.push(m); return true; } }));
+const { createJob, getJob, revisePost } = await import('./content');
+const { listProductions, markReady, setManagedVideos, updateStage, videoUploadUrl } = await import('./production');
+
+type Doc = Record<string, any>;
+const matches = (doc: Doc, f: Doc): boolean => Object.entries(f).every(([k, v]) =>
+  k === '$or' ? (v as Doc[]).some((x) => matches(doc, x))
+  : v && typeof v === 'object' && '$exists' in v ? (doc[k] !== undefined) === v['$exists']
+  : v === null ? doc[k] == null : v && typeof v === 'object' && '$in' in v ? (v['$in'] as unknown[]).includes(doc[k]) : doc[k] === v);
+function collection(rows: Doc[] = []) {
+  const cursor = (list: Doc[]) => ({ sort: () => cursor(list), limit: () => cursor(list), toArray: async () => list });
+  return {
+    rows,
+    findOne: async (f: Doc) => rows.find((r) => matches(r, f)) ?? null,
+    find: (f: Doc) => cursor(rows.filter((r) => matches(r, f))),
+    findOneAndUpdate: async (f: Doc, u: Doc) => { const d = rows.find((r) => matches(r, f)); if (d) Object.assign(d, u['$set'] ?? {}); return d ?? null; },
+    insertOne: async (d: Doc) => { rows.push(d); },
+    updateOne: async (f: Doc, u: Doc) => { const d = rows.find((r) => matches(r, f)); if (d) Object.assign(d, u['$set'] ?? {}); },
+  };
+}
+const account = { id: 'acc-1', agency_id: 'mavera', client_id: 'bloom', name: 'Bloom Café', timezone: 'Europe/London', monthly_video_limit: 5, monthly_image_limit: 10, managed_videos: true, created_at: new Date() };
+function ctx(user = 'owner', agencyAdmin = false) {
+  const db = {
+    subAccounts: collection([{ ...account }]), reservations: collection(), jobs: collection(), productions: collection(),
+    agencyMemberships: collection(agencyAdmin ? [{ agency_id: 'mavera', user_id: user, role: 'admin' }] : []),
+    subAccountMemberships: collection([{ sub_account_id: 'acc-1', user_id: 'owner', role: 'admin', revoked_at: null }]),
+    users: collection([{ _id: 'owner', email: 'owner@bloom.example' }]),
+  } as unknown as Collections & { [K in keyof Collections]: Collections[K] & { rows: Doc[] } };
+  return { db, userId: user, user: { id: user, email: `${user}@example.com`, emailVerified: true } } as AuthContext & { db: typeof db };
+}
+const brand = { client_id: 'bloom', name: 'Bloom Café', description: 'Specialty coffee', audience: 'Local commuters' };
+const request = { client_id: 'bloom', prompt: 'New pumpkin spice latte', image_posts: 2, video_posts: 1, platforms: ['instagram'], direction: { 'How should the video open?': 'Milk swirling' } };
+const production = (over: Doc = {}) => ({
+  id: '0b6f1f8e-2b3c-4d5e-8f90-1a2b3c4d5e6f', job_id: 'job_7_new', sub_account_id: 'acc-1', client_id: 'bloom', business: 'Bloom Café',
+  brief: 'New pumpkin spice latte', direction: null, videos: 1, platforms: ['instagram'], requested_by: 'owner@bloom.example', status: 'in_production',
+  stages: freshStages().map((s) => ({ ...s, started_at: null, done_at: null })), video_urls: [],
+  created_at: new Date('2026-12-01T09:00:00Z'), due_at: new Date('2026-12-01T21:00:00Z'), ready_at: null, updated_at: new Date(), ...over,
+});
+
+beforeEach(() => { sm.mockReset(); sent.length = 0; });
+
+describe('managed videos', () => {
+  it('asks the content service only to keep a place for the videos, starts production and emails the team the brief', async () => {
+    const c = ctx();
+    sm.mockImplementation(async (path: string) => (path.startsWith('sm/brands?') ? { brands: [brand] } : { status: 'planning', job_id: 'job_7_new' }));
+    await createJob(c, request);
+    expect(sm).toHaveBeenCalledWith('sm/create-content', expect.objectContaining({ body: expect.objectContaining({ managed_videos: true, video_posts: 1 }) }));
+    const p = c.db.productions.rows[0]!;
+    expect(p).toMatchObject({ job_id: 'job_7_new', business: 'Bloom Café', brief: 'New pumpkin spice latte', videos: 1, status: 'in_production', requested_by: 'owner@bloom.example' });
+    expect(p['due_at'].getTime() - p['created_at'].getTime()).toBe(12 * 3_600_000);
+    expect(sent.map((m) => m.to)).toEqual(['solomon@mavera.ai']);
+    expect(sent[0]!.subject).toBe('New video request: Bloom Café (1 video)');
+    expect(sent[0]!.text).toContain('New pumpkin spice latte');
+    expect(sent[0]!.text).toContain('Milk swirling');
+  });
+
+  it('leaves businesses without managed videos, and image-only campaigns, as they were', async () => {
+    const c = ctx();
+    c.db.subAccounts.rows[0]!['managed_videos'] = false;
+    sm.mockImplementation(async (path: string) => (path.startsWith('sm/brands?') ? { brands: [brand] } : { status: 'planning', job_id: 'job_8_new' }));
+    await createJob(c, request);
+    c.db.subAccounts.rows[0]!['managed_videos'] = true;
+    await createJob(c, { ...request, video_posts: 0 });
+    for (const call of sm.mock.calls.filter(([path]) => path === 'sm/create-content')) expect(call[1].body.managed_videos).toBeUndefined();
+    expect(c.db.productions.rows).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('shows the customer the saved production overview with their campaign', async () => {
+    const c = ctx();
+    c.db.jobs.rows.push({ job_id: 'job_7_new', sub_account_id: 'acc-1' });
+    c.db.productions.rows.push(production());
+    sm.mockResolvedValue({ job: { job_id: 'job_7_new', client_id: 'bloom' }, done: false, posts: [{ post_id: 'job_7_new_p01', type: 'video', status: 'generating' }] });
+    const r = await getJob(c, { job_id: 'job_7_new' }) as { production?: ProductionView };
+    expect(r.production).toMatchObject({ status: 'in_production', videos: 1 });
+    expect(r.production!.stages.map((s) => s.id)).toEqual(['creative_director', 'scriptwriter', 'visual_artist', 'video_artist', 'editor_qa']);
+  });
+
+  it("keeps a video the team is still making counted when the rest of the campaign has finished", async () => {
+    const c = ctx();
+    c.db.jobs.rows.push({ job_id: 'job_7_new', sub_account_id: 'acc-1' });
+    c.db.reservations.rows.push({ id: 'r1', sub_account_id: 'acc-1', job_id: 'job_7_new', requested: 1, charged: 1, images: 1, state: 'accepted' });
+    c.db.productions.rows.push(production());
+    sm.mockResolvedValue({ job: { job_id: 'job_7_new', client_id: 'bloom' }, done: true, posts: [
+      { post_id: 'job_7_new_p01', type: 'video', status: 'in_production' }, { post_id: 'job_7_new_p02', type: 'image', status: 'ready' }] });
+    const r = await getJob(c, { job_id: 'job_7_new' }) as { posts: { status: string }[] };
+    expect(c.db.reservations.rows[0]).toMatchObject({ state: 'done', charged: 1, images_charged: 1 });
+    expect(r.posts[0]!.status).toBe('generating');
+  });
+
+  it("doesn't let the customer regenerate a video the team is making", async () => {
+    const c = ctx();
+    c.db.productions.rows.push(production());
+    sm.mockResolvedValue({ job: { job_id: 'job_7_new', client_id: 'bloom' }, done: false, posts: [{ post_id: 'job_7_new_p01', type: 'video', status: 'generating' }] });
+    await expect(revisePost(c, { post_id: 'job_7_new_p01', mode: 'regenerate' })).rejects.toThrow(/production team/);
+    expect(sm).not.toHaveBeenCalledWith('sm/post/revise', expect.anything());
+  });
+});
+
+describe("the production team's page", () => {
+  it('is only for agency admins', async () => {
+    const c = ctx();
+    c.db.productions.rows.push(production());
+    await expect(listProductions(c)).rejects.toThrow(/Agency administrator/);
+    await expect(updateStage(c, production().id, { stage: 'scriptwriter', progress: 50 })).rejects.toThrow(/Agency administrator/);
+    await expect(setManagedVideos(c, 'acc-1', { on: false })).rejects.toThrow(/Agency administrator/);
+  });
+
+  it('saves how far each stage has got, which is what the customer sees', async () => {
+    const c = ctx('team', true);
+    c.db.productions.rows.push(production());
+    await updateStage(c, production().id, { stage: 'creative_director', progress: 100 });
+    const t = await updateStage(c, production().id, { stage: 'scriptwriter', progress: 40 });
+    expect(t.stages[0]).toMatchObject({ progress: 100 });
+    expect(t.stages[0]!.done_at).not.toBeNull();
+    expect(t.stages[1]).toMatchObject({ progress: 40, done_at: null });
+    expect(t.stages[1]!.started_at).not.toBeNull();
+    expect((await listProductions(c)).requests).toHaveLength(1);
+  });
+
+  it('attaches the finished video, marks it ready and emails the customer', async () => {
+    const c = ctx('team', true);
+    c.db.productions.rows.push(production());
+    sm.mockImplementation(async (path: string) => path.startsWith('sm/job?')
+      ? { posts: [{ post_id: 'job_7_new_p01', type: 'video', status: 'generating' }, { post_id: 'job_7_new_p02', type: 'image', status: 'ready' }] }
+      : { ok: true });
+    const t = await markReady(c, production().id, { video_urls: ['https://files.example/latte.mp4'] });
+    expect(sm).toHaveBeenCalledWith('sm/post/attach-video', expect.objectContaining({ body: { post_id: 'job_7_new_p01', video_url: 'https://files.example/latte.mp4' } }));
+    expect(t).toMatchObject({ status: 'ready', video_urls: ['https://files.example/latte.mp4'] });
+    expect(t.stages.every((s) => s.progress === 100)).toBe(true);
+    expect(sent.map((m) => m.to)).toEqual(['owner@bloom.example']);
+    expect(sent[0]!.subject).toBe('Your video is ready');
+  });
+
+  it('needs one link per video, and marks nothing ready when a video cannot be attached', async () => {
+    const c = ctx('team', true);
+    c.db.productions.rows.push(production({ videos: 2 }));
+    const posts = [{ post_id: 'job_7_new_p01', type: 'video', status: 'generating' }, { post_id: 'job_7_new_p03', type: 'video', status: 'generating' }];
+    sm.mockImplementation(async (path: string) => { if (path.startsWith('sm/job?')) return { posts }; throw new Error('Could not download the video'); });
+    await expect(markReady(c, production().id, { video_urls: ['https://files.example/a.mp4'] })).rejects.toThrow('waiting for 2 videos');
+    await expect(markReady(c, production().id, { video_urls: ['https://files.example/a.mp4', 'https://files.example/b.mp4'] })).rejects.toThrow(/Video 1 couldn't be attached/);
+    expect(c.db.productions.rows[0]).toMatchObject({ status: 'in_production' });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("gives the team an upload link in the content service's storage for each waiting video", async () => {
+    const c = ctx('team', true);
+    c.db.productions.rows.push(production());
+    sm.mockImplementation(async (path: string) => path.startsWith('sm/job?')
+      ? { posts: [{ post_id: 'job_7_new_p01', type: 'video', status: 'in_production' }] }
+      : { upload_url: 'https://storage.example/put?sig=1', method: 'PUT', headers: { 'Content-Type': 'video/mp4' }, video_url: 'https://storage.example/v.mp4', expires_in_seconds: 7200 });
+    const r = await videoUploadUrl(c, production().id, { index: 0 });
+    expect(sm).toHaveBeenCalledWith('sm/post/video-upload-url', expect.objectContaining({ body: { post_id: 'job_7_new_p01', mime_type: 'video/mp4' } }));
+    expect(r).toEqual({ upload_url: 'https://storage.example/put?sig=1', method: 'PUT', headers: { 'Content-Type': 'video/mp4' }, video_url: 'https://storage.example/v.mp4' });
+    await expect(videoUploadUrl(c, production().id, { index: 1 })).rejects.toThrow(/no video waiting/);
+  });
+
+  it('lets agency admins switch managed videos on and off', async () => {
+    const c = ctx('team', true);
+    await setManagedVideos(c, 'acc-1', { on: false });
+    expect(c.db.subAccounts.rows[0]).toMatchObject({ managed_videos: false });
+  });
+});
+
+describe('the production overview', () => {
+  const view = (progress: number[], over: Partial<ProductionView> = {}) => ({
+    created_at: '2026-12-01T09:00:00Z', status: 'in_production' as const, ready_at: null,
+    stages: freshStages().map((s, i) => ({ ...s, progress: progress[i] ?? 0 })), ...over,
+  });
+  const at = (h: number) => new Date(Date.parse('2026-12-01T09:00:00Z') + h * 3_600_000);
+
+  it("moves only with finished work, weighted by each stage's hours, not with the clock", () => {
+    expect(productionSummary(view([100, 100, 100, 20, 0]), at(6.5))).toEqual({ percent: 50, elapsedHours: 6.5, remainingHours: 6 });
+    expect(productionSummary(view([100, 100, 100, 20, 0]), at(11)).percent).toBe(50);
+    expect(productionSummary(view([0, 0, 0, 0, 0]), at(1))).toEqual({ percent: 0, elapsedHours: 1, remainingHours: 12 });
+  });
+
+  it('counts a ready video as complete, with the time it took', () => {
+    expect(productionSummary(view([0], { status: 'ready', ready_at: '2026-12-01T19:00:00Z' }), at(30))).toEqual({ percent: 100, elapsedHours: 10, remainingHours: 0 });
+  });
+});

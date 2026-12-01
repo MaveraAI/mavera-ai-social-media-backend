@@ -8,6 +8,8 @@ export type SubAccount = {
   /** From Stripe: active, past_due (still open while payment is retried) or cancelled. */
   subscription_status?: SubscriptionStatus | null;
   monthly_voice_minutes?: number;
+  /** Videos are made by our production team (customers see the production overview while they are made). */
+  managed_videos?: boolean;
 };
 /** The parts of the Mavera platform a plan opens: Social, Front Desk (AI call answering) and Mavera Chat. */
 export type PlatformProduct = 'socials' | 'front_desk' | 'chat';

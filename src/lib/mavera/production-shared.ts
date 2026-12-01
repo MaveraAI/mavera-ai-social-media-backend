@@ -1,0 +1,71 @@
+// Videos made by our production team for businesses with "managed videos" switched on. The customer sees five AI
+// agents working through the video, each with its allocated time, its status and how far it has got. Progress only
+// moves when the team updates a stage, never with the clock, and it's saved, so customers can leave and come back.
+// Shared by the app and the backend (keep both copies the same).
+import { z } from 'zod';
+
+export const PRODUCTION_STAGES = [
+  { id: 'creative_director', agent: 'Creative Director', task: 'Campaign planning', hours: 1 },
+  { id: 'scriptwriter', agent: 'Scriptwriter', task: 'Scripts and storytelling', hours: 2 },
+  { id: 'visual_artist', agent: 'Visual Artist', task: 'Images and scene previews', hours: 2 },
+  { id: 'video_artist', agent: 'Video Artist', task: 'Video generation', hours: 5 },
+  { id: 'editor_qa', agent: 'Video Editor & QA', task: 'Editing and final checks', hours: 2 },
+] as const;
+
+export type StageId = (typeof PRODUCTION_STAGES)[number]['id'];
+export const STAGE_IDS = PRODUCTION_STAGES.map((s) => s.id) as [StageId, ...StageId[]];
+/** How long a video takes from request to ready. */
+export const PRODUCTION_HOURS = PRODUCTION_STAGES.reduce((n, s) => n + s.hours, 0);
+
+export type StageState = { id: StageId; progress: number; started_at: string | null; done_at: string | null };
+export type ProductionStatus = 'in_production' | 'ready';
+
+/** What the customer sees on their campaign. */
+export type ProductionView = {
+  id: string; job_id: string; videos: number; status: ProductionStatus;
+  created_at: string; due_at: string; ready_at: string | null; stages: StageState[];
+};
+/** What the team sees on the production page: the brief too, and the finished videos' links. */
+export type ProductionTask = ProductionView & {
+  client_id: string; business: string; brief: string; direction: Record<string, string> | null;
+  platforms: string[]; requested_by: string | null; video_urls: string[];
+};
+
+export const freshStages = (): StageState[] => PRODUCTION_STAGES.map((s) => ({ id: s.id, progress: 0, started_at: null, done_at: null }));
+
+export type StageStatus = 'done' | 'in_progress' | 'queued';
+export const stageStatus = (s: Pick<StageState, 'progress' | 'started_at'>): StageStatus =>
+  s.progress >= 100 ? 'done' : s.started_at || s.progress > 0 ? 'in_progress' : 'queued';
+
+/**
+ * Overall progress (each stage weighted by its allocated hours), hours since the request, and the hours of work
+ * left (allocated hours of what isn't done yet). Only stage updates move these, never the clock.
+ */
+export function productionSummary(p: Pick<ProductionView, 'created_at' | 'stages' | 'status' | 'ready_at'>, now = new Date()) {
+  const hours = (id: StageId) => PRODUCTION_STAGES.find((s) => s.id === id)?.hours ?? 0;
+  const ready = p.status === 'ready';
+  const done = p.stages.reduce((n, s) => n + hours(s.id) * (ready ? 1 : Math.min(100, Math.max(0, s.progress)) / 100), 0);
+  const end = ready && p.ready_at ? new Date(p.ready_at) : now;
+  return {
+    percent: Math.round((done / PRODUCTION_HOURS) * 100),
+    elapsedHours: Math.max(0, Math.round(((end.getTime() - new Date(p.created_at).getTime()) / 3_600_000) * 2) / 2),
+    remainingHours: Math.round((PRODUCTION_HOURS - done) * 2) / 2,
+  };
+}
+
+/** "1 hour", "2.5 hours", "30 minutes". */
+export function hoursLabel(h: number) {
+  if (h > 0 && h < 1) return `${Math.round(h * 60)} minutes`;
+  return `${h} ${h === 1 ? 'hour' : 'hours'}`;
+}
+
+// ---------- Requests from the team's production page ----------
+
+export const stageUpdateSchema = z.object({
+  stage: z.enum(STAGE_IDS),
+  progress: z.number().int().min(0, 'Progress is 0 to 100').max(100, 'Progress is 0 to 100'),
+});
+export const productionReadySchema = z.object({
+  video_urls: z.array(z.string().trim().max(2000).regex(/^https:\/\/\S+$/i, 'Use https links to the finished videos')).min(1, 'Add the finished video').max(5),
+});
+export const managedVideosSchema = z.object({ on: z.boolean() });

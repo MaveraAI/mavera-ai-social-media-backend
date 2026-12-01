@@ -1,6 +1,7 @@
 // Server-only MongoDB access. Import from other *.server.ts modules, or load
 // inside server handlers with `await import('@/lib/db/mongo.server')`.
 import type { PlanId, Product } from '@/lib/mavera/plans.server';
+import type { StageId } from '@/lib/mavera/production-shared';
 import { MongoClient, type ClientSession, type Collection, type Db } from 'mongodb';
 
 export type AgencyDoc = { id: string; name: string; created_at: Date };
@@ -38,6 +39,8 @@ export type SubAccountDoc = {
   content_alerts?: { month: string; levels: number[] };
   /** Answers to the first questions every plan is asked (onboarding), shared with Front Desk to set up the agent. */
   onboarding?: OnboardingAnswers;
+  /** Videos are made by our production team instead of the content service (switched on by an agency admin). */
+  managed_videos?: boolean;
 };
 export type OnboardingAnswers = {
   agent_name?: string; website?: string; description?: string; audience?: string;
@@ -81,6 +84,14 @@ export type VideoReservationDoc = {
   post_id?: string | null;
   created_at: Date;
 };
+/** A video our production team is making for a business with managed videos (one per campaign). */
+export type ProductionDoc = {
+  id: string; job_id: string; sub_account_id: string; client_id: string; business: string;
+  brief: string; direction: Record<string, string> | null; videos: number; platforms: string[];
+  requested_by: string | null; status: 'in_production' | 'ready';
+  stages: { id: StageId; progress: number; started_at: Date | null; done_at: Date | null }[];
+  video_urls: string[]; created_at: Date; due_at: Date; ready_at: Date | null; updated_at: Date;
+};
 /** Better Auth's `user` collection; `_id` is the user's UUID string. */
 export type AuthUserDoc = {
   _id: string; name: string; email: string; emailVerified: boolean; image?: string | null; createdAt: Date; updatedAt: Date;
@@ -111,6 +122,7 @@ export type Collections = {
   idempotency: Collection<IdempotencyDoc>;
   rateLimits: Collection<RateLimitDoc>;
   usedTokens: Collection<UsedTokenDoc>;
+  productions: Collection<ProductionDoc>;
 };
 
 type MongoState = { client: MongoClient; db: Db; indexes?: Promise<void> | undefined; connecting?: Promise<void> | undefined };
@@ -145,6 +157,7 @@ function collectionsFor(db: Db): Collections {
     idempotency: db.collection<IdempotencyDoc>('api_idempotency'),
     rateLimits: db.collection<RateLimitDoc>('api_rate_limits'),
     usedTokens: db.collection<UsedTokenDoc>('redirect_token_uses'),
+    productions: db.collection<ProductionDoc>('video_productions'),
   };
 }
 
@@ -171,6 +184,9 @@ async function ensureIndexes(c: Collections) {
     c.rateLimits.createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
     c.usedTokens.createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
     c.subAccounts.createIndex({ idempotency_key: 1 }, { partialFilterExpression: { idempotency_key: { $type: 'string' } } }),
+    c.productions.createIndex({ id: 1 }, { unique: true }),
+    c.productions.createIndex({ job_id: 1 }, { unique: true }),
+    c.productions.createIndex({ status: 1, due_at: 1 }),
     c.subAccounts.createIndex({ stripe_customer_id: 1 }, { unique: true, partialFilterExpression: { stripe_customer_id: { $type: 'string' } } }),
   ]);
 }
