@@ -3,7 +3,7 @@
 import type { Collections, SubAccountDoc } from '@/lib/db/mongo.server';
 import { renderEmail } from '@/lib/email-template.server';
 import { sendMail } from '@/lib/mail.server';
-import { monthKey } from '@/lib/mavera/tenant-shared';
+import { isCompactPlan, monthKey } from '@/lib/mavera/tenant-shared';
 import { imagesUsed } from '@/lib/mavera/tenant.server';
 import { defaultPlan } from '@/lib/mavera/plans.server';
 import { primaryFrontendUrl } from '@/config';
@@ -21,7 +21,7 @@ export async function contentUse(db: Collections, account: SubAccountDoc, now = 
 }
 
 export function contentAlertEmail(name: string, use: ContentUse, plan: string | undefined, url: string) {
-  const compact = plan === 'compact';
+  const compact = isCompactPlan(plan);
   const all = use.level === 100;
   return renderEmail({
     subject: all ? `${name} has used this month's content allowance` : `${name} has used 80% of this month's content`,

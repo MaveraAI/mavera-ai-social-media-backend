@@ -153,11 +153,16 @@ const WELCOME_COPY: Record<PlanId, WelcomeCopy> = {
     'Your Mavera Front Desk Growth Team is ready. Choose a password and your AI team starts answering calls, creating content, replying to comments and finding new leads.',
     [`${RECEPTIONIST}, on your own UK number`, `${SOCIAL}, with AI content research`, 'Automated social engagement: comments and DM responses', 'AI outreach and lead discovery', 'Advanced automation and Mavera Chat'],
     GROWTH_STEPS),
-  compact: welcomeCopy('Mavera Compact',
+  compact: compactCopy('Mavera Compact'),
+  compact_starter: compactCopy('Mavera Compact Starter'),
+  compact_professional: compactCopy('Mavera Compact Professional'),
+};
+function compactCopy(product: string) {
+  return welcomeCopy(product,
     'Your business now has one coordinated AI team. Choose a password and your AI answers calls, creates content, engages your audience and finds new leads, so work moves with fewer gaps.',
     ['Everything in Growth Team: AI receptionist, social content, engagement and outreach', 'Twice the AI videos and images', 'Advanced automation and Mavera Chat', 'API integrations with the tools you already use'],
-    [PASSWORD_STEP, 'Tell us about your business once: every agent uses it.', 'Connect your phone number, calendar and social accounts, then meet your AI in Mavera Chat.']),
-};
+    [PASSWORD_STEP, 'Tell us about your business once: every agent uses it.', 'Connect your phone number, calendar and social accounts, then meet your AI in Mavera Chat.']);
+}
 
 const count = (n: number) => n.toLocaleString('en-GB');
 /** "10 videos per month", ... for the allowances the plan includes (anything 0 or unknown is left out). */

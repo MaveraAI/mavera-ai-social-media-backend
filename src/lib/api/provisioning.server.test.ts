@@ -60,6 +60,11 @@ describe('request validation', () => {
   it('normalises the email and keeps the names', () => {
     expect(input).toEqual({ user_name: 'John Doe', email: 'john@example.com', brand_name: "John's Clothing Brand" });
   });
+  it("accepts a purchase of either Compact option", () => {
+    for (const plan of ['compact_starter', 'compact_professional']) {
+      expect(parseProvisionInput({ user_name: 'Sara', email: 'sara@example.com', brand_name: 'Bloom Cafe', plan }).plan).toBe(plan);
+    }
+  });
   it('lists every problem', () => {
     try { parseProvisionInput({ email: 'nope', timezone: 'Mars/Base' }); throw new Error('should fail'); }
     catch (e) { expect(e).toBeInstanceOf(ApiError); expect((e as ApiError).status).toBe(400); expect((e as ApiError).errors?.length).toBeGreaterThanOrEqual(3); }

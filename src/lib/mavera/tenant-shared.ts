@@ -19,7 +19,11 @@ export const PLAN_LABELS: Record<string, string> = {
   solo_socials: 'Mavera Front Desk Solo + Socials',
   growth_team: 'Mavera Front Desk Growth Team',
   compact: 'Mavera Compact',
+  compact_starter: 'Mavera Compact Starter',
+  compact_professional: 'Mavera Compact Professional',
 };
+/** Mavera Compact, either option (compact on its own is from before Starter and Professional). */
+export const isCompactPlan = (plan: string | null | undefined) => plan === 'compact' || plan === 'compact_starter' || plan === 'compact_professional';
 /** What a business's plan opens. Businesses from before plans have Socials. */
 export const productsOf = (account: { products?: PlatformProduct[] | null | undefined }): PlatformProduct[] => account.products ?? ['socials'];
 export const hasProduct = (account: { products?: PlatformProduct[] | null | undefined }, product: PlatformProduct) => productsOf(account).includes(product);
