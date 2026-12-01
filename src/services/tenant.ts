@@ -75,6 +75,25 @@ export async function setAssistantName(ctx: AuthContext, input: unknown) {
   return { ok: true, assistant_name: name };
 }
 
+const answer = (max: number) => z.string().trim().max(max).optional();
+/**
+ * The answers to the first questions every plan is asked (agent name, website or a short description, the biggest
+ * challenge and what the AI should achieve). Saved on the business so Front Desk can set the agent up from them.
+ */
+export async function saveOnboarding(ctx: AuthContext, input: unknown) {
+  const data = validate(z.object({
+    account_id: id, agent_name: answer(ASSISTANT_NAME_MAX), website: answer(300), description: answer(1000), audience: answer(500),
+    challenge: answer(500), wants: answer(500), goal: z.enum(['awareness', 'enquiries', 'leads', 'sales', 'engagement']).optional(),
+  }))(input);
+  const account = await accountById(ctx.db, ctx.userId, data.account_id, true);
+  const { account_id: _id, ...answers } = data;
+  const set: Record<string, unknown> = { 'onboarding.saved_at': new Date() };
+  for (const [key, value] of Object.entries(answers)) if (value) set[`onboarding.${key}`] = value;
+  await ctx.db.subAccounts.updateOne({ id: account.id }, { $set: set })
+    .catch(() => { throw new Error('Could not save your answers'); });
+  return { ok: true };
+}
+
 export async function accountPeople(ctx: AuthContext, input: unknown) {
   const data = validate(z.object({ account_id: id }))(input);
   const { db, userId } = ctx;

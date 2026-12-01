@@ -19,7 +19,7 @@ function ctx() {
     users: collection([{ _id: 'me', email: 'sara@example.com', name: 'Sara Khan' }]),
     agencyMemberships: collection(),
     subAccounts: collection([
-      { id: ACC, agency_id: 'agency', client_id: 'bloom', name: 'Bloom Cafe', timezone: 'Europe/London', monthly_video_limit: 10, created_at: new Date(), plan: 'solo_socials', products: ['socials', 'front_desk'] },
+      { id: ACC, agency_id: 'agency', client_id: 'bloom', name: 'Bloom Cafe', timezone: 'Europe/London', monthly_video_limit: 10, created_at: new Date(), plan: 'solo_socials', products: ['socials', 'front_desk'], onboarding: { agent_name: 'Maya', website: 'https://bloom.example', challenge: 'Missed calls', saved_at: new Date() } },
       { id: SOLO_ONLY, agency_id: 'agency', client_id: 'socials-only', name: 'Only Socials', timezone: 'Europe/London', monthly_video_limit: 10, created_at: new Date() },
     ]),
     subAccountMemberships: collection([
@@ -39,7 +39,7 @@ describe('switching to Front Desk', () => {
     expect(r.url.startsWith('https://frontdesk.mavera.ai/sso#token=')).toBe(true);
     const token = r.url.split('#token=')[1]!;
     const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), { issuer: PLATFORM_ISSUER, audience: FRONT_DESK_AUDIENCE });
-    expect(payload).toMatchObject({ sub: 'me', email: 'sara@example.com', name: 'Sara Khan', account_id: ACC, client_id: 'bloom', business_name: 'Bloom Cafe', plan: 'solo_socials', products: ['socials', 'front_desk'], role: 'admin' });
+    expect(payload).toMatchObject({ sub: 'me', email: 'sara@example.com', name: 'Sara Khan', account_id: ACC, client_id: 'bloom', business_name: 'Bloom Cafe', plan: 'solo_socials', products: ['socials', 'front_desk'], role: 'admin', profile: { agent_name: 'Maya', website: 'https://bloom.example', challenge: 'Missed calls' } });
     expect(payload.exp! - payload.iat!).toBe(120);
     expect(typeof payload.jti).toBe('string');
   });
@@ -51,5 +51,11 @@ describe('switching to Front Desk', () => {
   it('refuses businesses whose plan has no Front Desk, and businesses the person cannot see', async () => {
     await expect(frontDeskLink(ctx(), { account_id: SOLO_ONLY }, env)).rejects.toThrow('does not include Front Desk');
     await expect(frontDeskLink(ctx(), { account_id: '33333333-3333-4333-8333-333333333333' }, env)).rejects.toThrow();
+  });
+
+  it('opens the guided setup when asked', async () => {
+    const r = await frontDeskLink(ctx(), { account_id: ACC, next: '/setup' }, env);
+    expect(r.url.startsWith('https://frontdesk.mavera.ai/sso?next=%2Fsetup#token=')).toBe(true);
+    await expect(frontDeskLink(ctx(), { account_id: ACC, next: 'https://evil.example' }, env)).rejects.toThrow();
   });
 });

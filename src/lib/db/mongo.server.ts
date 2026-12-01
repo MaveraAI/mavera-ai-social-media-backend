@@ -33,6 +33,12 @@ export type SubAccountDoc = {
   subscription_status?: SubscriptionStatus;
   /** When the last subscription change happened (Stripe's event time when given), so older events are ignored. */
   subscription_updated_at?: Date;
+  /** Answers to the first questions every plan is asked (onboarding), shared with Front Desk to set up the agent. */
+  onboarding?: OnboardingAnswers;
+};
+export type OnboardingAnswers = {
+  agent_name?: string; website?: string; description?: string; audience?: string;
+  challenge?: string; wants?: string; goal?: string; saved_at?: Date;
 };
 export type SubscriptionStatus = 'active' | 'past_due' | 'cancelled';
 export type SubAccountMembershipDoc = {

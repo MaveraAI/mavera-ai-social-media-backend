@@ -22,19 +22,24 @@ export const frontDeskUrl = (env: Record<string, string | undefined> = process.e
  * own sign-in page. Only for businesses whose plan includes Front Desk.
  */
 export async function frontDeskLink(ctx: AuthContext, input: unknown, env: Record<string, string | undefined> = process.env) {
-  const data = validate(z.object({ account_id: z.string().uuid() }))(input);
+  // next: the Front Desk page to open, e.g. /setup for the guided setup after onboarding.
+  const data = validate(z.object({ account_id: z.string().uuid(), next: z.enum(['/', '/setup']).optional() }))(input);
   const account = await accountById(ctx.db, ctx.userId, data.account_id);
   if (!hasProduct(account, 'front_desk')) throw new Error('Your plan does not include Front Desk. Upgrade on mavera.ai/pricing to add it.');
   const base = frontDeskUrl(env);
   const secret = env['FRONTDESK_SSO_SECRET'];
   // ?sso=off tells Front Desk's sign-in page not to send the person straight back here (no loop).
   if (!secret || secret.length < 32) return { url: `${base}/login?sso=off`, signed_in: false };
+  const next = data.next && data.next !== '/' ? `?next=${encodeURIComponent(data.next)}` : '';
 
-  const [user, membership, agencyAdmin] = await Promise.all([
+  const [user, membership, agencyAdmin, doc] = await Promise.all([
     ctx.db.users.findOne({ _id: ctx.userId }, { projection: { name: 1, email: 1 } }),
     ctx.db.subAccountMemberships.findOne({ sub_account_id: account.id, user_id: ctx.userId, revoked_at: null }),
     isAgencyAdmin(ctx.db, ctx.userId, account.agency_id),
+    ctx.db.subAccounts.findOne({ id: account.id }, { projection: { onboarding: 1 } }),
   ]);
+  // The onboarding answers, so Front Desk's setup can create the agent from them without asking again.
+  const { saved_at: _saved, ...profile } = doc?.onboarding ?? {};
   const token = await new SignJWT({
     email: user?.email ?? ctx.user.email,
     name: user?.name ?? null,
@@ -44,6 +49,7 @@ export async function frontDeskLink(ctx: AuthContext, input: unknown, env: Recor
     plan: account.plan ?? 'socials',
     products: account.products ?? ['socials'],
     role: agencyAdmin || membership?.role === 'admin' ? 'admin' : 'member',
+    profile,
   })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setIssuer(PLATFORM_ISSUER)
@@ -53,5 +59,5 @@ export async function frontDeskLink(ctx: AuthContext, input: unknown, env: Recor
     .setIssuedAt()
     .setExpirationTime(`${TOKEN_SECONDS}s`)
     .sign(new TextEncoder().encode(secret));
-  return { url: `${base}/sso#token=${token}`, signed_in: true };
+  return { url: `${base}/sso${next}#token=${token}`, signed_in: true };
 }
