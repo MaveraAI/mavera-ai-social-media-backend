@@ -7,7 +7,8 @@ import { withTransaction } from '@/lib/db/mongo.server';
 import { defaultPlan } from '@/lib/mavera/plans.server';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
 import { BRAND_LIMITS, REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, rescheduleSchema, cancelScheduleSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
-import { monthKey } from '@/lib/mavera/tenant-shared';
+import { hasProduct, monthKey, type SubAccount } from '@/lib/mavera/tenant-shared';
+import { maybeSendContentAlert } from '@/services/content-alerts';
 import { accountForClient, requireAgency, reserveVideos, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
 
 const defaultVideoLimit = () => defaultPlan().monthly_video_limit;
@@ -17,6 +18,10 @@ const defaultImageLimit = () => defaultPlan().monthly_image_limit;
 function safeBrand(brand: Brand): Brand {
   const { ghl_token: _t, ghl_location_id: _l, ghl_user_id: _u, ...safe } = brand as Brand & Record<string, unknown>;
   return safe as Brand;
+}
+/** Creating, changing and publishing content needs a plan with Socials (Solo on its own doesn't include it). */
+function requireSocials(account: Pick<SubAccount, 'products'>) {
+  if (!hasProduct(account, 'socials')) throw new Error('Your plan does not include Socials. Upgrade on mavera.ai/pricing to create and publish content.');
 }
 async function jobForAccount(db: Collections, userId: string, jobId: string) {
   const result = await sm<{ job: Job | null; progress?: Progress; done: boolean; posts: Post[] }>(`sm/job?job_id=${encodeURIComponent(jobId)}`);
@@ -103,7 +108,7 @@ export async function saveBrand(ctx: AuthContext, input: unknown) {
 export async function uploadReference(ctx: AuthContext, clientId: string, input: unknown) {
   const id = validate(clientIdSchema)(clientId);
   const data = validate(referenceUploadSchema)(input);
-  await accountForClient(ctx.db, ctx.userId, id);
+  requireSocials(await accountForClient(ctx.db, ctx.userId, id));
   const size = decodedSize(data.data);
   if (size < 1) throw new Error('The file is empty');
   if (size > REFERENCE_MAX_BYTES) throw new Error('File is larger than 10 MB');
@@ -126,6 +131,7 @@ export async function createJob(ctx: AuthContext, input: unknown) {
   const data = validate(jobSchema)(input);
   const { db, userId } = ctx;
   const account = await accountForClient(db, userId, data.client_id);
+  requireSocials(account);
   // References must be files uploaded for this brand (the content service stores them under refs/<client_id>/).
   if (data.references?.some((r) => !referenceBelongsTo(r.url, data.client_id))) throw new Error('Attach files uploaded for this business only');
   if (data.references && !data.references.length) delete data.references;
@@ -151,6 +157,7 @@ export async function createJob(ctx: AuthContext, input: unknown) {
       db.reservations.updateOne({ id: reservation }, { $set: { job_id: result.job_id, state: 'accepted' } }).then(() => true, () => false),
     ]);
     if (tracked.includes(false)) throw new Error('Generation accepted but usage tracking needs administrator attention');
+    await maybeSendContentAlert(db, account.id);
     return result;
   } catch (e) {
     // Uncertain acceptance keeps the reservation counted, so a retry cannot double spend.
@@ -191,7 +198,7 @@ export async function readWebsite(ctx: AuthContext, input: unknown): Promise<{ p
  */
 export async function planContent(ctx: AuthContext, input: unknown) {
   const data = validate(planRequestSchema)(input);
-  await accountForClient(ctx.db, ctx.userId, data.client_id);
+  requireSocials(await accountForClient(ctx.db, ctx.userId, data.client_id));
   return sm<PlanResult>('sm/plan', { method: 'POST', body: data });
 }
 
@@ -237,6 +244,7 @@ export async function loadGhlAccounts(ctx: AuthContext, input: unknown) {
 export async function revisePost(ctx: AuthContext, input: unknown) {
   const data = validate(reviseSchema)(input);
   const { result, account } = await jobForAccount(ctx.db, ctx.userId, jobIdFromPostId(data.post_id));
+  requireSocials(account);
   const post = result.posts.find((p) => p.post_id === data.post_id);
   if (!post) throw new Error('Post not found in this campaign');
   if (post.edit_status === 'editing') throw new Error('This post is already being changed. Please wait until it finishes.');
@@ -249,7 +257,10 @@ export async function revisePost(ctx: AuthContext, input: unknown) {
     const response = await sm<{ ok: boolean; post_id: string; mode: string; status: string }>('sm/post/revise', {
       method: 'POST', body: { post_id: data.post_id, mode: data.mode, ...(data.instruction ? { instruction: data.instruction } : {}) },
     });
-    if (reservation) await ctx.db.reservations.updateOne({ id: reservation }, { $set: { ...tag, state: 'done' } });
+    if (reservation) {
+      await ctx.db.reservations.updateOne({ id: reservation }, { $set: { ...tag, state: 'done' } });
+      await maybeSendContentAlert(ctx.db, account.id);
+    }
     return response;
   } catch (error) {
     if (reservation) {
@@ -308,6 +319,7 @@ export async function publishPosts(ctx: AuthContext, input: unknown) {
   const data = validate(publishSchema)(input);
   if (!data.job_id) throw new Error('Campaign ID required');
   const { result, account } = await jobForAccount(ctx.db, ctx.userId, data.job_id);
+  requireSocials(account);
   if (data.post_ids?.some((postId) => !result.posts.some((p) => p.post_id === postId))) throw new Error('Post does not belong to this campaign');
   const body = data.post_ids ? { ...data, job_id: undefined } : data;
   return sm<PublishResult>('sm/publish', { method: 'POST', body });

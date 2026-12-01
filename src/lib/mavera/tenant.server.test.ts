@@ -49,7 +49,7 @@ function db(seed: Partial<Record<keyof Collections, Doc[]>> = {}) {
   } as unknown as Collections & Record<keyof Collections, { rows: Doc[] }>;
 }
 const member = (role: 'admin' | 'member', revoked_at: Date | null = null) => ({ sub_account_id: account.id, user_id: 'me', role, revoked_at });
-const expected = { id: account.id, agency_id: 'agency', client_id: 'assigned-brand', name: 'Assigned', timezone: 'Europe/London', monthly_video_limit: 3, monthly_image_limit: 30, assistant_name: null, created_at: account.created_at.toISOString() };
+const expected = { id: account.id, agency_id: 'agency', client_id: 'assigned-brand', name: 'Assigned', timezone: 'Europe/London', monthly_video_limit: 3, monthly_image_limit: 30, assistant_name: null, plan: 'socials', products: ['socials'], subscription_status: 'active', monthly_voice_minutes: 0, created_at: account.created_at.toISOString() };
 
 describe('server-side sub-account permissions', () => {
   it('an assigned member can read their brand', async () => {

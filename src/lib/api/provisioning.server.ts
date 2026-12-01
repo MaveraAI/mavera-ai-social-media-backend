@@ -4,7 +4,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { ClientSession } from 'mongodb';
 import { z } from 'zod';
 import type { Collections } from '@/lib/db/mongo.server';
-import type { Plan } from '@/lib/mavera/plans.server';
+import { PLAN_IDS, planFor, type PaidPlan, type Plan, type PlanId } from '@/lib/mavera/plans.server';
 import { NEW_BRAND_DEFAULTS, slugify, type Brand } from '@/lib/mavera/sm-shared';
 
 export class ApiError extends Error {
@@ -27,6 +27,7 @@ export function isAuthorized(authorization: string | null, env: Record<string, s
 export const provisioningConfigured = (env: Record<string, string | undefined> = process.env) => (env['PROVISIONING_API_SECRET']?.length ?? 0) >= 32;
 
 // ---------- Input ----------
+export const stripeCustomerId = z.string({ error: 'stripe_customer_id must be text' }).trim().regex(/^cus_[A-Za-z0-9]{1,250}$/, 'stripe_customer_id must be a Stripe customer ID, e.g. cus_123');
 const validTimezone = (tz: string) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }).format(); return true; } catch { return false; } };
 
 export const provisionSchema = z.object({
@@ -36,6 +37,10 @@ export const provisionSchema = z.object({
   /** Optional permanent brand ID; generated from brand_name when omitted (same rule as the brand form). */
   client_id: z.string({ error: 'client_id must be text' }).regex(/^[a-z0-9-]{2,50}$/, 'client_id must be 2-50 lowercase letters, numbers or dashes').optional(),
   timezone: z.string({ error: 'timezone must be text' }).max(60).refine(validTimezone, 'timezone must be a valid IANA timezone, e.g. Europe/London').optional(),
+  /** The plan bought on mavera.ai/pricing; Socials when omitted (the only product before plans). */
+  plan: z.enum(PLAN_IDS, { error: `plan must be one of: ${PLAN_IDS.join(', ')}` }).optional(),
+  /** The Stripe customer who paid, so later plan changes find this business. */
+  stripe_customer_id: stripeCustomerId.optional(),
 });
 export type ProvisionInput = z.infer<typeof provisionSchema>;
 
@@ -63,7 +68,10 @@ export type ApiResult = { status: number; body: Record<string, unknown> };
 const isDuplicateKey = (error: unknown) => !!error && typeof error === 'object' && 'code' in error && (error as { code: unknown }).code === 11000;
 
 export function requestHash(input: ProvisionInput) {
-  return createHash('sha256').update(JSON.stringify([input.user_name, input.email, input.brand_name, input.client_id ?? null, input.timezone ?? null])).digest('hex');
+  // The plan fields are only added when sent, so requests made before plans keep the same hash.
+  const base = [input.user_name, input.email, input.brand_name, input.client_id ?? null, input.timezone ?? null];
+  const paid = input.plan || input.stripe_customer_id ? [input.plan ?? null, input.stripe_customer_id ?? null] : [];
+  return createHash('sha256').update(JSON.stringify([...base, ...paid])).digest('hex');
 }
 
 /** Same key + same body replays the stored success; same key + different body is rejected. */
@@ -98,9 +106,10 @@ export type ProvisionDeps = {
   tx: <T>(fn: (session: ClientSession) => Promise<T>) => Promise<T>;
   sm: <T>(path: string, init?: { method?: string; body?: unknown }) => Promise<T>;
   hashPassword: (password: string) => Promise<string>;
-  plan: Plan;
+  /** The paid plan from the request, or the default (Socials) plan when none was sent. */
+  plan: Plan | PaidPlan;
   agencyId: string | undefined;
-  sendPasswordSetup: (email: string, info: { name: string; brandName: string; videos: number; images: number }) => Promise<boolean>;
+  sendPasswordSetup: (email: string, info: { name: string; brandName: string; plan: PlanId; videos: number; images: number; voiceMinutes: number; phoneNumbers: number; outreach: number }) => Promise<boolean>;
 };
 
 /** PROVISIONING_AGENCY_ID, or the only agency when there is exactly one. */
@@ -120,10 +129,13 @@ export async function provisionSubAccount(deps: ProvisionDeps, input: ProvisionI
   const clientId = input.client_id ?? slugify(input.brand_name);
   if (clientId.length < 2) throw new ApiError(400, 'Invalid request body', ['brand_name must contain at least 2 letters or numbers']);
   const timezone = input.timezone ?? NEW_BRAND_DEFAULTS.timezone;
+  // Without a plan the account has Socials, with the configured default allowances.
+  const paid: PaidPlan = 'id' in deps.plan ? deps.plan : { ...planFor('socials'), monthly_video_limit: deps.plan.monthly_video_limit, monthly_image_limit: deps.plan.monthly_image_limit };
 
   // Duplicate checks (unique indexes enforce them again inside the transaction).
   if (await db.users.findOne({ email })) throw new ApiError(409, 'An account already exists for this email');
   if (await db.subAccounts.findOne({ client_id: clientId })) throw new ApiError(409, 'A sub-account already exists for this brand. Use a different brand_name or client_id.');
+  if (input.stripe_customer_id && await db.subAccounts.findOne({ stripe_customer_id: input.stripe_customer_id })) throw new ApiError(409, 'This Stripe customer already has an account. Use /subscriptions/update to change their plan.');
   const agencyId = await resolveAgencyId(db, deps.agencyId);
   const upstream = await deps.sm<{ brands?: Brand[] }>(`sm/brands?client_id=${encodeURIComponent(clientId)}`);
   if (upstream.brands?.some((b) => b.client_id === clientId)) throw new ApiError(409, 'A brand with this ID already exists. Use a different brand_name or client_id.');
@@ -138,7 +150,12 @@ export async function provisionSubAccount(deps: ProvisionDeps, input: ProvisionI
     await deps.tx(async (session) => {
       await db.users.insertOne({ _id: userId, name: input.user_name, email, emailVerified: true, image: null, createdAt: now, updatedAt: now, password_setup_pending: true }, { session });
       await db.authAccounts.insertOne({ _id: crypto.randomUUID(), accountId: userId, providerId: 'credential', userId, password: passwordHash, createdAt: now, updatedAt: now }, { session });
-      await db.subAccounts.insertOne({ id: accountId, agency_id: agencyId, client_id: clientId, name: input.brand_name, timezone, monthly_video_limit: deps.plan.monthly_video_limit, monthly_image_limit: deps.plan.monthly_image_limit, created_at: now, idempotency_key: idempotencyKey }, { session });
+      await db.subAccounts.insertOne({
+        id: accountId, agency_id: agencyId, client_id: clientId, name: input.brand_name, timezone,
+        monthly_video_limit: paid.monthly_video_limit, monthly_image_limit: paid.monthly_image_limit, created_at: now, idempotency_key: idempotencyKey,
+        plan: paid.id, products: paid.products, monthly_voice_minutes: paid.monthly_voice_minutes, phone_numbers: paid.phone_numbers, monthly_outreach_people: paid.monthly_outreach_people,
+        stripe_customer_id: input.stripe_customer_id ?? null, subscription_status: 'active', subscription_updated_at: now,
+      }, { session });
       await db.subAccountMemberships.insertOne({ sub_account_id: accountId, user_id: userId, role: 'admin', revoked_at: null }, { session });
     });
   } catch (error) {
@@ -162,7 +179,8 @@ export async function provisionSubAccount(deps: ProvisionDeps, input: ProvisionI
   }
 
   const emailed = await deps.sendPasswordSetup(email, {
-    name: input.user_name, brandName: input.brand_name, videos: deps.plan.monthly_video_limit, images: deps.plan.monthly_image_limit,
+    name: input.user_name, brandName: input.brand_name, plan: paid.id, videos: paid.monthly_video_limit, images: paid.monthly_image_limit,
+    voiceMinutes: paid.monthly_voice_minutes, phoneNumbers: paid.phone_numbers, outreach: paid.monthly_outreach_people,
   }).catch(() => false);
   return {
     status: 201,
@@ -175,8 +193,12 @@ export async function provisionSubAccount(deps: ProvisionDeps, input: ProvisionI
         client_id: clientId,
         brand_name: input.brand_name,
         plan: deps.plan.name,
-        monthly_video_limit: deps.plan.monthly_video_limit,
-        monthly_image_limit: deps.plan.monthly_image_limit,
+        products: paid.products,
+        monthly_video_limit: paid.monthly_video_limit,
+        monthly_image_limit: paid.monthly_image_limit,
+        monthly_voice_minutes: paid.monthly_voice_minutes,
+        phone_numbers: paid.phone_numbers,
+        monthly_outreach_people: paid.monthly_outreach_people,
         password_setup_email_sent: emailed,
       },
     },

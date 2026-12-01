@@ -6,8 +6,8 @@ vi.stubEnv('FRONTEND_URL', 'https://social.mavera.ai');
 describe('branded emails', () => {
   it('welcome email shows what they get, the allowances and the set-password button, but no brand', () => {
     const m = welcomeEmail('https://api.example/reset/abc?callbackURL=x', { name: 'Test User', brandName: 'API Test Brand', videos: 10, images: 30 });
-    expect(m.subject).toBe('Set up your Mavera Socials account');
-    expect(m.html).toContain('Welcome to Mavera Socials, Test');
+    expect(m.subject).toBe('Set up your Mavera Front Desk Socials account');
+    expect(m.html).toContain('Welcome to Mavera Front Desk Socials, Test');
     expect(m.html).not.toContain('API Test Brand');
     expect(m.html).not.toContain('Your brand');
     expect(m.html).toContain('What you get');
@@ -49,7 +49,43 @@ describe('branded emails', () => {
   it('works without a name or allowances', () => {
     const m = welcomeEmail('https://x');
     expect(m.html).not.toContain('Your allowances');
-    expect(m.html).toContain('Welcome to Mavera Socials</h1>');
+    expect(m.html).toContain('Welcome to Mavera Front Desk Socials</h1>');
     expect(renderEmail({ subject: 's', preheader: 'p', eyebrow: 'e', title: 't', intro: 'i', button: { label: 'b', url: 'https://x' }, smallPrint: 'sp' }).html).not.toContain('What happens next');
+  });
+});
+
+describe('welcome email per plan', () => {
+  it('names the plan as on the pricing page and lists what it includes, with its allowances', () => {
+    const solo = welcomeEmail('https://x/reset', { name: 'Sara Khan', plan: 'solo', videos: 0, images: 0, voiceMinutes: 30, phoneNumbers: 1, outreach: 0 });
+    expect(solo.subject).toBe('Set up your Mavera Front Desk Solo account');
+    expect(solo.html).toContain('Welcome to Mavera Front Desk Solo, Sara');
+    expect(solo.html).toContain('An AI voice receptionist that answers every call');
+    expect(solo.html).toContain('30 voice minutes per month');
+    expect(solo.html).toContain('1 UK phone number');
+    expect(solo.html).not.toContain('videos per month');
+    expect(solo.html).not.toContain('tokens');
+
+    const social = welcomeEmail('https://x/reset', { plan: 'socials', videos: 10, images: 30 });
+    expect(social.html).toContain('Social scheduling across Instagram, Facebook, TikTok, LinkedIn, X, YouTube, Threads and Pinterest');
+    expect(social.html).not.toContain('phone number');
+
+    const both = welcomeEmail('https://x/reset', { plan: 'solo_socials', videos: 10, images: 30, voiceMinutes: 30, phoneNumbers: 1 });
+    expect(both.subject).toBe('Set up your Mavera Front Desk Solo + Socials account');
+    expect(both.html).toContain('<strong>Solo</strong> and <strong>Socials</strong>');
+
+    const growth = welcomeEmail('https://x/reset', { plan: 'growth_team', videos: 10, images: 30, voiceMinutes: 300, phoneNumbers: 1, outreach: 4000 });
+    expect(growth.subject).toBe('Set up your Mavera Front Desk Growth Team account');
+    expect(growth.html).toContain('Automated social engagement: comments and DM responses');
+    expect(growth.html).toContain('AI outreach and lead discovery');
+    expect(growth.html).toContain('Advanced automation and Mavera Chat');
+    expect(growth.html).toContain('Outreach to 4,000 people per month');
+
+    const compact = welcomeEmail('https://x/reset', { name: 'Sara', plan: 'compact', videos: 20, images: 60, voiceMinutes: 1000, phoneNumbers: 1, outreach: 4000 });
+    expect(compact.subject).toBe('Set up your Mavera Compact account');
+    expect(compact.html).toContain('Welcome to Mavera Compact, Sara');
+    expect(compact.html).toContain('API integrations with the tools you already use');
+    expect(compact.html).toContain('20 videos per month');
+    expect(compact.html).toContain('60 images per month');
+    expect(compact.html).toContain('1,000 voice minutes per month');
   });
 });

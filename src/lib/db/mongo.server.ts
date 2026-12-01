@@ -1,5 +1,6 @@
 // Server-only MongoDB access. Import from other *.server.ts modules, or load
 // inside server handlers with `await import('@/lib/db/mongo.server')`.
+import type { PlanId, Product } from '@/lib/mavera/plans.server';
 import { MongoClient, type ClientSession, type Collection, type Db } from 'mongodb';
 
 export type AgencyDoc = { id: string; name: string; created_at: Date };
@@ -20,7 +21,29 @@ export type SubAccountDoc = {
   lock_version?: number;
   /** Idempotency-Key of the provisioning request that created it (e.g. mavera-tenant-<id>), used by /mavera/welcome. */
   idempotency_key?: string | null;
+  /** The plan bought on mavera.ai/pricing (missing on accounts made before plans: they have Socials). */
+  plan?: PlanId;
+  /** What the plan opens: socials, front_desk, chat. */
+  products?: Product[];
+  monthly_voice_minutes?: number;
+  phone_numbers?: number;
+  monthly_outreach_people?: number;
+  /** Stripe customer the purchase came from; one business per customer. */
+  stripe_customer_id?: string | null;
+  /** From Stripe: active, past_due (still open while payment is retried) or cancelled (allowances set to 0). */
+  subscription_status?: SubscriptionStatus;
+  /** When the last subscription change happened (Stripe's event time when given), so older events are ignored. */
+  subscription_updated_at?: Date;
+  /** Content allowance emails sent this month (80 and 100). */
+  content_alerts?: { month: string; levels: number[] };
+  /** Answers to the first questions every plan is asked (onboarding), shared with Front Desk to set up the agent. */
+  onboarding?: OnboardingAnswers;
 };
+export type OnboardingAnswers = {
+  agent_name?: string; website?: string; description?: string; audience?: string;
+  challenge?: string; wants?: string; goal?: string; saved_at?: Date;
+};
+export type SubscriptionStatus = 'active' | 'past_due' | 'cancelled';
 export type SubAccountMembershipDoc = {
   sub_account_id: string; user_id: string; role: 'admin' | 'member'; revoked_at: Date | null;
   /** Set when the person deleted their own login; the email is kept so the team can still see who it was. */
@@ -148,6 +171,7 @@ async function ensureIndexes(c: Collections) {
     c.rateLimits.createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
     c.usedTokens.createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
     c.subAccounts.createIndex({ idempotency_key: 1 }, { partialFilterExpression: { idempotency_key: { $type: 'string' } } }),
+    c.subAccounts.createIndex({ stripe_customer_id: 1 }, { unique: true, partialFilterExpression: { stripe_customer_id: { $type: 'string' } } }),
   ]);
 }
 
