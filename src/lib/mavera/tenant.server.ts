@@ -21,6 +21,10 @@ export function toSubAccount(doc: SubAccountDoc): SubAccount & { created_at: str
     monthly_video_limit: doc.monthly_video_limit,
     monthly_image_limit: doc.monthly_image_limit ?? defaultPlan().monthly_image_limit,
     assistant_name: doc.assistant_name ?? null,
+    plan: doc.plan ?? 'socials',
+    products: doc.products ?? ['socials'],
+    subscription_status: doc.subscription_status ?? 'active',
+    monthly_voice_minutes: doc.monthly_voice_minutes ?? 0,
     created_at: new Date(doc.created_at).toISOString(),
   };
 }

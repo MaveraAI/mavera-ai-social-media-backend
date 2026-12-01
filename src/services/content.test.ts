@@ -233,3 +233,15 @@ describe('reading a business website', () => {
     expect(sm).not.toHaveBeenCalled();
   });
 });
+
+describe('plans without Socials', () => {
+  beforeEach(() => sm.mockReset());
+  it('refuses to create or plan content for a business on Solo only, and sends nothing to the content service', async () => {
+    const c = ctx();
+    c.db.subAccounts.rows[0]!['products'] = ['front_desk'];
+    await expect(createJob(c, { client_id: 'acme', prompt: 'Weekend brunch', image_posts: 1, video_posts: 0 })).rejects.toThrow('does not include Socials');
+    await expect(planContent(c, { client_id: 'acme', goal: 'sales', plan_days: 7, start_date: '2026-12-02', image_posts: 1, video_posts: 0, prompt: 'Brunch' })).rejects.toThrow('does not include Socials');
+    expect(sm).not.toHaveBeenCalled();
+    expect(c.db.reservations.rows).toEqual([]);
+  });
+});

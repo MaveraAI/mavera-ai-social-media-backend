@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { jwtVerify } from 'jose';
+import type { AuthContext } from '@/http';
+import type { Collections } from '@/lib/db/mongo.server';
+import { FRONT_DESK_AUDIENCE, PLATFORM_ISSUER, frontDeskLink } from './platform';
+
+type Doc = Record<string, any>;
+const matches = (doc: Doc, filter: Doc) => Object.entries(filter).every(([k, v]) => (v === null ? doc[k] == null : doc[k] === v));
+const collection = (rows: Doc[] = []) => ({
+  rows,
+  findOne: async (f: Doc) => rows.find((r) => matches(r, f)) ?? null,
+  find: (f: Doc) => ({ toArray: async () => rows.filter((r) => matches(r, f)) }),
+  countDocuments: async (f: Doc) => rows.filter((r) => matches(r, f)).length,
+});
+const ACC = '11111111-1111-4111-8111-111111111111';
+const SOLO_ONLY = '22222222-2222-4222-8222-222222222222';
+function ctx() {
+  const db = {
+    users: collection([{ _id: 'me', email: 'sara@example.com', name: 'Sara Khan' }]),
+    agencyMemberships: collection(),
+    subAccounts: collection([
+      { id: ACC, agency_id: 'agency', client_id: 'bloom', name: 'Bloom Cafe', timezone: 'Europe/London', monthly_video_limit: 10, created_at: new Date(), plan: 'solo_socials', products: ['socials', 'front_desk'] },
+      { id: SOLO_ONLY, agency_id: 'agency', client_id: 'socials-only', name: 'Only Socials', timezone: 'Europe/London', monthly_video_limit: 10, created_at: new Date() },
+    ]),
+    subAccountMemberships: collection([
+      { sub_account_id: ACC, user_id: 'me', role: 'admin', revoked_at: null },
+      { sub_account_id: SOLO_ONLY, user_id: 'me', role: 'member', revoked_at: null },
+    ]),
+  } as unknown as Collections;
+  return { db, userId: 'me', user: { id: 'me', email: 'sara@example.com', emailVerified: true } } as AuthContext;
+}
+const secret = 's'.repeat(40);
+const env = { FRONTDESK_SSO_SECRET: secret, FRONTDESK_URL: 'https://frontdesk.mavera.ai/' };
+
+describe('switching to Front Desk', () => {
+  it('signs a 2-minute token for this person and business, carried in the link fragment', async () => {
+    const r = await frontDeskLink(ctx(), { account_id: ACC }, env);
+    expect(r.signed_in).toBe(true);
+    expect(r.url.startsWith('https://frontdesk.mavera.ai/sso#token=')).toBe(true);
+    const token = r.url.split('#token=')[1]!;
+    const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), { issuer: PLATFORM_ISSUER, audience: FRONT_DESK_AUDIENCE });
+    expect(payload).toMatchObject({ sub: 'me', email: 'sara@example.com', name: 'Sara Khan', account_id: ACC, client_id: 'bloom', business_name: 'Bloom Cafe', plan: 'solo_socials', products: ['socials', 'front_desk'], role: 'admin' });
+    expect(payload.exp! - payload.iat!).toBe(120);
+    expect(typeof payload.jti).toBe('string');
+  });
+
+  it('sends people to the Front Desk sign-in page until the shared secret is set up', async () => {
+    expect(await frontDeskLink(ctx(), { account_id: ACC }, {})).toEqual({ url: 'https://frontdesk.mavera.ai/login', signed_in: false });
+  });
+
+  it('refuses businesses whose plan has no Front Desk, and businesses the person cannot see', async () => {
+    await expect(frontDeskLink(ctx(), { account_id: SOLO_ONLY }, env)).rejects.toThrow('does not include Front Desk');
+    await expect(frontDeskLink(ctx(), { account_id: '33333333-3333-4333-8333-333333333333' }, env)).rejects.toThrow();
+  });
+});

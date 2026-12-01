@@ -7,7 +7,7 @@
 //   DEFAULT_MONTHLY_VIDEO_LIMIT    (default: 10)
 //   DEFAULT_MONTHLY_IMAGE_LIMIT    (default: 30)
 // Agency admins can change each brand's allowances afterwards.
-import { DEFAULT_MONTHLY_LIMITS } from '@/lib/mavera/tenant-shared';
+import { DEFAULT_MONTHLY_LIMITS, PLAN_LABELS, type PlatformProduct } from '@/lib/mavera/tenant-shared';
 
 export type Plan = { name: string; monthly_video_limit: number; monthly_image_limit: number };
 
@@ -40,7 +40,7 @@ export function defaultPlan(env: Record<string, string | undefined> = process.en
 export const PLAN_IDS = ['socials', 'solo', 'solo_socials', 'growth_team', 'compact_starter', 'compact_professional'] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
 /** The parts of the platform a plan opens: Social, Front Desk (AI call answering) and Mavera Chat. */
-export type Product = 'socials' | 'front_desk' | 'chat';
+export type Product = PlatformProduct;
 
 export type PaidPlan = Plan & {
   id: PlanId;
@@ -64,7 +64,7 @@ export function planFor(id: PlanId, env: Record<string, string | undefined> = pr
   const p = CATALOGUE[id];
   const content = defaultPlan(env);
   return {
-    id, name: id, label: p.label, products: [...p.products],
+    id, name: id, label: PLAN_LABELS[id] ?? p.label, products: [...p.products],
     monthly_video_limit: p.content ? content.monthly_video_limit : 0,
     monthly_image_limit: p.content ? content.monthly_image_limit : 0,
     monthly_voice_minutes: p.monthly_voice_minutes,

@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { readJson, requireAuth, requireTrustedOrigin, type AppEnv } from '@/http';
 import * as connections from '@/services/connections';
 import * as content from '@/services/content';
+import * as platform from '@/services/platform';
 import * as tenant from '@/services/tenant';
 
 export const v1 = new Hono<AppEnv>();
@@ -21,6 +22,8 @@ v1.put('/accounts/:accountId/video-limit', async (c) =>
 // { name } -> the business's name for its AI Social Growth Manager ("" = default)
 v1.put('/accounts/:accountId/assistant-name', async (c) =>
   c.json(await tenant.setAssistantName(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId') })));
+// The platform switcher: a short-lived sign-in link into Front Desk for this business.
+v1.post('/accounts/:accountId/front-desk-link', async (c) => c.json(await platform.frontDeskLink(c.var.auth, { account_id: c.req.param('accountId') })));
 v1.get('/accounts/:accountId/people', async (c) => c.json(await tenant.accountPeople(c.var.auth, { account_id: c.req.param('accountId') })));
 v1.post('/accounts/:accountId/members/:userId', async (c) =>
   c.json(await tenant.changeMember(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId'), user_id: c.req.param('userId') })));

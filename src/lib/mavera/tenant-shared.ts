@@ -2,7 +2,28 @@ export type SubAccount = {
   id: string; agency_id: string; client_id: string; name: string; timezone: string; monthly_video_limit: number; monthly_image_limit: number;
   /** What the business calls its AI Social Growth Manager (chosen in onboarding); null = the default name. */
   assistant_name?: string | null;
+  /** The plan bought on mavera.ai/pricing (see PLAN_LABELS) and what it opens. Missing on older data: Socials. */
+  plan?: string | null;
+  products?: PlatformProduct[];
+  /** From Stripe: active, past_due (still open while payment is retried) or cancelled. */
+  subscription_status?: SubscriptionStatus | null;
+  monthly_voice_minutes?: number;
 };
+/** The parts of the Mavera platform a plan opens: Social, Front Desk (AI call answering) and Mavera Chat. */
+export type PlatformProduct = 'socials' | 'front_desk' | 'chat';
+export type SubscriptionStatus = 'active' | 'past_due' | 'cancelled';
+/** Plan names exactly as on mavera.ai/pricing. */
+export const PLAN_LABELS: Record<string, string> = {
+  socials: 'Mavera Front Desk Socials',
+  solo: 'Mavera Front Desk Solo',
+  solo_socials: 'Mavera Front Desk Solo + Socials',
+  growth_team: 'Mavera Front Desk Growth Team',
+  compact_starter: 'Mavera Compact Starter',
+  compact_professional: 'Mavera Compact Professional',
+};
+/** What a business's plan opens. Businesses from before plans have Socials. */
+export const productsOf = (account: { products?: PlatformProduct[] | null | undefined }): PlatformProduct[] => account.products ?? ['socials'];
+export const hasProduct = (account: { products?: PlatformProduct[] | null | undefined }, product: PlatformProduct) => productsOf(account).includes(product);
 /** Longest name for the AI Social Growth Manager. */
 export const ASSISTANT_NAME_MAX = 40;
 /** Allowances every brand gets unless the agency changes them. */
