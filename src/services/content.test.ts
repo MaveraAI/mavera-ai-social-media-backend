@@ -6,7 +6,7 @@ import type { Collections } from '@/lib/db/mongo.server';
 const { sm } = vi.hoisted(() => ({ sm: vi.fn() }));
 vi.mock('@/lib/mavera/sm-api.server', () => ({ smRequest: sm }));
 vi.mock('@/lib/db/mongo.server', () => ({ withTransaction: <T>(fn: (s: never) => Promise<T>) => fn(undefined as never) }));
-const { revisePost, setPostVersion, uploadReference, createJob, referenceBelongsTo, getJob, planContent, syncPublishStatus, reschedulePost, cancelScheduledPost } = await import('./content');
+const { revisePost, setPostVersion, uploadReference, createJob, referenceBelongsTo, getJob, planContent, syncPublishStatus, reschedulePost, cancelScheduledPost, insights } = await import('./content');
 
 type Doc = Record<string, any>;
 const matches = (doc: Doc, filter: Doc): boolean => Object.entries(filter).every(([k, v]) =>
@@ -187,8 +187,12 @@ describe('onboarding plans and publish status', () => {
     expect(sm).not.toHaveBeenCalledWith('sm/publish/reschedule', expect.anything());
     expect(sm).not.toHaveBeenCalledWith('sm/publish/cancel', expect.anything());
   });
-  it('says plainly when moving or cancelling is not switched on yet', async () => {
-    sm.mockImplementation(async (path: string) => { if (path === 'sm/publish/cancel') throw new Error('Content API error 404'); return path.startsWith('sm/job?') ? job([image]) : { ok: true }; });
-    await expect(cancelScheduledPost(ctx(), { job_id: 'job_1_abc', post_id: image.post_id })).rejects.toThrow("Cancelling a scheduled post isn't available yet");
+  it('reads insights for businesses the user can access, in the business timezone', async () => {
+    sm.mockResolvedValue({ ok: true, accounts: [] });
+    await insights(ctx(), { client_id: 'acme' });
+    expect(sm).toHaveBeenCalledWith('sm/insights', { method: 'POST', body: { client_id: 'acme', days: 90, timezone: 'Europe/London' } });
+    sm.mockClear();
+    await expect(insights(ctx('someone-else'), { client_id: 'acme' })).rejects.toThrow();
+    expect(sm).not.toHaveBeenCalled();
   });
 });

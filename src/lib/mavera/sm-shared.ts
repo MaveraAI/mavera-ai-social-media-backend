@@ -413,7 +413,7 @@ export function friendlyEditError(error?: string | null): string | null {
 /** Where one post stands on one social account in Social Planner. */
 export type PublishPlatform = {
   platform: string; account_name?: string | null;
-  status: "draft" | "scheduled" | "published" | "partial" | "failed" | "deleted" | string;
+  status: "draft" | "scheduled" | "published" | "partial" | "failed" | "deleted" | "cancelled" | string;
   ghl_status?: string | null; scheduled_at?: string | null; published_at?: string | null;
   error?: string | null; post_url?: string | null; checked_at?: string | null;
 };
@@ -423,7 +423,7 @@ export type Post = {
   media?: { kind: "image" | "video" | "thumbnail"; url: string; mime_type?: string; seconds?: number }[]; error?: string | null;
   stage?: string | null;
   /** Kept up to date from Social Planner every 15 minutes (or straight away with sm/publish/sync). */
-  publish_status?: "scheduled" | "draft" | "partial" | "failed" | "published" | "deleted" | null; publish_error?: string | null;
+  publish_status?: "scheduled" | "draft" | "partial" | "failed" | "published" | "deleted" | "cancelled" | null; publish_error?: string | null;
   /** One entry per social account the post was sent to. */
   publish_platforms?: PublishPlatform[] | null;
   /** The kind of post, e.g. educational or offer (see POST_TYPES). */
