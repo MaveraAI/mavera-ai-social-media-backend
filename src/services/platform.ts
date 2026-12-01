@@ -7,6 +7,7 @@ import type { AuthContext } from '@/http';
 import { validate } from '@/lib/mavera/sm-shared';
 import { hasProduct } from '@/lib/mavera/tenant-shared';
 import { accountById, isAgencyAdmin } from '@/lib/mavera/tenant.server';
+import { smRequest } from '@/lib/mavera/sm-api.server';
 
 export const FRONT_DESK_AUDIENCE = 'mavera-front-desk';
 export const PLATFORM_ISSUER = 'mavera-ai';
@@ -21,6 +22,20 @@ export const frontDeskUrl = (env: Record<string, string | undefined> = process.e
  * carries a 2-minute signed token (in the #fragment, so it never reaches server logs); without it, Front Desk's
  * own sign-in page. Only for businesses whose plan includes Front Desk.
  */
+/**
+ * The business's own GHL sub-account: n8n creates one for every business at sign-up (sm/brands returns it). Front
+ * Desk works in it too, so agents, numbers and calendars stay with the business. Null when it can't be read.
+ */
+async function ghlLocationFor(clientId: string): Promise<string | null> {
+  try {
+    const { brands } = await smRequest<{ brands?: Array<Record<string, unknown>> }>(`sm/brands?client_id=${encodeURIComponent(clientId)}`);
+    const id = brands?.find((b) => b['client_id'] === clientId)?.['ghl_location_id'];
+    return typeof id === 'string' && /^[A-Za-z0-9_-]{6,64}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function frontDeskLink(ctx: AuthContext, input: unknown, env: Record<string, string | undefined> = process.env) {
   // next: the Front Desk page to open, e.g. /setup for the guided setup after onboarding.
   const data = validate(z.object({ account_id: z.string().uuid(), next: z.enum(['/', '/setup']).optional() }))(input);
@@ -32,11 +47,12 @@ export async function frontDeskLink(ctx: AuthContext, input: unknown, env: Recor
   if (!secret || secret.length < 32) return { url: `${base}/login?sso=off`, signed_in: false };
   const next = data.next && data.next !== '/' ? `?next=${encodeURIComponent(data.next)}` : '';
 
-  const [user, membership, agencyAdmin, doc] = await Promise.all([
+  const [user, membership, agencyAdmin, doc, ghlLocation] = await Promise.all([
     ctx.db.users.findOne({ _id: ctx.userId }, { projection: { name: 1, email: 1 } }),
     ctx.db.subAccountMemberships.findOne({ sub_account_id: account.id, user_id: ctx.userId, revoked_at: null }),
     isAgencyAdmin(ctx.db, ctx.userId, account.agency_id),
     ctx.db.subAccounts.findOne({ id: account.id }, { projection: { onboarding: 1 } }),
+    ghlLocationFor(account.client_id),
   ]);
   // The onboarding answers, so Front Desk's setup can create the agent from them without asking again.
   const { saved_at: _saved, ...profile } = doc?.onboarding ?? {};
@@ -52,6 +68,8 @@ export async function frontDeskLink(ctx: AuthContext, input: unknown, env: Recor
     voice_minutes: account.monthly_voice_minutes ?? 0,
     role: agencyAdmin || membership?.role === 'admin' ? 'admin' : 'member',
     profile,
+    // The business's GHL sub-account, so a new Front Desk workspace uses it instead of the shared one.
+    ...(ghlLocation ? { ghl_location_id: ghlLocation } : {}),
   })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setIssuer(PLATFORM_ISSUER)

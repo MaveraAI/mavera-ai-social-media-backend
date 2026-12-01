@@ -1,8 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { jwtVerify } from 'jose';
 import type { AuthContext } from '@/http';
 import type { Collections } from '@/lib/db/mongo.server';
-import { FRONT_DESK_AUDIENCE, PLATFORM_ISSUER, billingLinks, frontDeskLink, frontDeskUsage, syncPlanToFrontDesk, usageReportForBilling } from './platform';
+const sm = vi.hoisted(() => ({ brands: [] as Array<Record<string, unknown>>, fail: false }));
+vi.mock('@/lib/mavera/sm-api.server', () => ({
+  smRequest: async (path: string) => {
+    if (sm.fail) throw new Error('content service down');
+    const id = new URL(path, 'https://x/').searchParams.get('client_id');
+    return { brands: sm.brands.filter((b) => b['client_id'] === id) };
+  },
+}));
+const { FRONT_DESK_AUDIENCE, PLATFORM_ISSUER, billingLinks, frontDeskLink, frontDeskUsage, syncPlanToFrontDesk, usageReportForBilling } = await import('./platform');
 
 type Doc = Record<string, any>;
 const matches = (doc: Doc, filter: Doc) => Object.entries(filter).every(([k, v]) => (v === null ? doc[k] == null : doc[k] === v));
@@ -42,6 +50,20 @@ describe('switching to Front Desk', () => {
     expect(payload).toMatchObject({ sub: 'me', email: 'sara@example.com', name: 'Sara Khan', account_id: ACC, client_id: 'bloom', business_name: 'Bloom Cafe', plan: 'solo_socials', products: ['socials', 'front_desk'], voice_minutes: 30, role: 'admin', profile: { agent_name: 'Maya', website: 'https://bloom.example', challenge: 'Missed calls' } });
     expect(payload.exp! - payload.iat!).toBe(120);
     expect(typeof payload.jti).toBe('string');
+  });
+
+  it("carries the business's own GHL sub-account (from sm/brands), and still signs in without it", async () => {
+    const claims = async () => {
+      const r = await frontDeskLink(ctx(), { account_id: ACC }, env);
+      return (await jwtVerify(r.url.split('#token=')[1]!, new TextEncoder().encode(secret), { issuer: PLATFORM_ISSUER, audience: FRONT_DESK_AUDIENCE })).payload;
+    };
+    sm.brands = [{ client_id: 'bloom', ghl_location_id: 'Loc_Bloom123' }, { client_id: 'other', ghl_location_id: 'Loc_Other456' }];
+    expect((await claims())['ghl_location_id']).toBe('Loc_Bloom123');
+    sm.brands = [{ client_id: 'bloom', ghl_location_id: 'not a valid id!' }];
+    expect(await claims()).not.toHaveProperty('ghl_location_id');
+    sm.fail = true;
+    expect(await claims()).not.toHaveProperty('ghl_location_id');
+    sm.fail = false; sm.brands = [];
   });
 
   it('sends people to the Front Desk sign-in page until the shared secret is set up', async () => {
