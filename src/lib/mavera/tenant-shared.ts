@@ -14,7 +14,7 @@ export type PlatformProduct = 'socials' | 'front_desk' | 'chat';
 export type SubscriptionStatus = 'active' | 'past_due' | 'cancelled';
 /** Plan names exactly as on mavera.ai/pricing. */
 export const PLAN_LABELS: Record<string, string> = {
-  socials: 'Mavera Front Desk Socials',
+  socials: 'Mavera Socials',
   solo: 'Mavera Front Desk Solo',
   solo_socials: 'Mavera Front Desk Solo + Socials',
   growth_team: 'Mavera Front Desk Growth Team',

@@ -137,8 +137,8 @@ const welcomeCopy = (product: string, intro: string, ticks: string[], steps: str
   ({ product, subject: `Set up your ${product} account`, title: `Welcome to ${product}`, intro, ticks, steps });
 
 const WELCOME_COPY: Record<PlanId, WelcomeCopy> = {
-  socials: welcomeCopy('Mavera Front Desk Socials',
-    'Your Mavera Front Desk Socials account is ready. Choose a password and you can start creating on-brand images and videos straight away.',
+  socials: welcomeCopy('Mavera Socials',
+    'Your Mavera Socials account is ready. Choose a password and you can start creating on-brand images and videos straight away.',
     [SOCIAL, 'AI content research: ideas and topics for your business', 'Social scheduling across Instagram, Facebook, TikTok, LinkedIn, X, YouTube, Threads and Pinterest'],
     [PASSWORD_STEP, 'Add your brand details: tone of voice, audience, colours and logo.', 'Connect your social accounts and create your first campaign.']),
   solo: welcomeCopy('Mavera Front Desk Solo',
