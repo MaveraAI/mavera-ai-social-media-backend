@@ -99,5 +99,7 @@ v1.post('/posts/:postId/version', async (c) =>
 v1.get('/productions', async (c) => c.json(await production.listProductions(c.var.auth)));
 // { stage, progress (0-100) }
 v1.post('/productions/:id/stage', async (c) => c.json(await production.updateStage(c.var.auth, c.req.param('id'), await readJson(c))));
+// { index, mime_type? } -> { upload_url, method, headers, video_url }: the browser uploads the finished video straight to storage
+v1.post('/productions/:id/upload-url', async (c) => c.json(await production.videoUploadUrl(c.var.auth, c.req.param('id'), await readJson(c))));
 // { video_urls: [one https link per video] } -> attaches them to the campaign's video posts and emails the customer
 v1.post('/productions/:id/ready', async (c) => c.json(await production.markReady(c.var.auth, c.req.param('id'), await readJson(c))));

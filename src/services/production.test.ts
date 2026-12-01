@@ -8,11 +8,13 @@ vi.mock('@/lib/mavera/sm-api.server', () => ({ smRequest: sm }));
 vi.mock('@/lib/db/mongo.server', () => ({ withTransaction: <T>(fn: (s: never) => Promise<T>) => fn(undefined as never) }));
 vi.mock('@/lib/mail.server', () => ({ sendMail: async (m: { to: string; subject: string; text: string }) => { sent.push(m); return true; } }));
 const { createJob, getJob, revisePost } = await import('./content');
-const { listProductions, markReady, setManagedVideos, updateStage } = await import('./production');
+const { listProductions, markReady, setManagedVideos, updateStage, videoUploadUrl } = await import('./production');
 
 type Doc = Record<string, any>;
 const matches = (doc: Doc, f: Doc): boolean => Object.entries(f).every(([k, v]) =>
-  v === null ? doc[k] == null : v && typeof v === 'object' && '$in' in v ? (v['$in'] as unknown[]).includes(doc[k]) : doc[k] === v);
+  k === '$or' ? (v as Doc[]).some((x) => matches(doc, x))
+  : v && typeof v === 'object' && '$exists' in v ? (doc[k] !== undefined) === v['$exists']
+  : v === null ? doc[k] == null : v && typeof v === 'object' && '$in' in v ? (v['$in'] as unknown[]).includes(doc[k]) : doc[k] === v);
 function collection(rows: Doc[] = []) {
   const cursor = (list: Doc[]) => ({ sort: () => cursor(list), limit: () => cursor(list), toArray: async () => list });
   return {
@@ -82,6 +84,18 @@ describe('managed videos', () => {
     expect(r.production!.stages.map((s) => s.id)).toEqual(['creative_director', 'scriptwriter', 'visual_artist', 'video_artist', 'editor_qa']);
   });
 
+  it("keeps a video the team is still making counted when the rest of the campaign has finished", async () => {
+    const c = ctx();
+    c.db.jobs.rows.push({ job_id: 'job_7_new', sub_account_id: 'acc-1' });
+    c.db.reservations.rows.push({ id: 'r1', sub_account_id: 'acc-1', job_id: 'job_7_new', requested: 1, charged: 1, images: 1, state: 'accepted' });
+    c.db.productions.rows.push(production());
+    sm.mockResolvedValue({ job: { job_id: 'job_7_new', client_id: 'bloom' }, done: true, posts: [
+      { post_id: 'job_7_new_p01', type: 'video', status: 'in_production' }, { post_id: 'job_7_new_p02', type: 'image', status: 'ready' }] });
+    const r = await getJob(c, { job_id: 'job_7_new' }) as { posts: { status: string }[] };
+    expect(c.db.reservations.rows[0]).toMatchObject({ state: 'done', charged: 1, images_charged: 1 });
+    expect(r.posts[0]!.status).toBe('generating');
+  });
+
   it("doesn't let the customer regenerate a video the team is making", async () => {
     const c = ctx();
     c.db.productions.rows.push(production());
@@ -135,6 +149,18 @@ describe("the production team's page", () => {
     await expect(markReady(c, production().id, { video_urls: ['https://files.example/a.mp4', 'https://files.example/b.mp4'] })).rejects.toThrow(/Video 1 couldn't be attached/);
     expect(c.db.productions.rows[0]).toMatchObject({ status: 'in_production' });
     expect(sent).toHaveLength(0);
+  });
+
+  it("gives the team an upload link in the content service's storage for each waiting video", async () => {
+    const c = ctx('team', true);
+    c.db.productions.rows.push(production());
+    sm.mockImplementation(async (path: string) => path.startsWith('sm/job?')
+      ? { posts: [{ post_id: 'job_7_new_p01', type: 'video', status: 'in_production' }] }
+      : { upload_url: 'https://storage.example/put?sig=1', method: 'PUT', headers: { 'Content-Type': 'video/mp4' }, video_url: 'https://storage.example/v.mp4', expires_in_seconds: 7200 });
+    const r = await videoUploadUrl(c, production().id, { index: 0 });
+    expect(sm).toHaveBeenCalledWith('sm/post/video-upload-url', expect.objectContaining({ body: { post_id: 'job_7_new_p01', mime_type: 'video/mp4' } }));
+    expect(r).toEqual({ upload_url: 'https://storage.example/put?sig=1', method: 'PUT', headers: { 'Content-Type': 'video/mp4' }, video_url: 'https://storage.example/v.mp4' });
+    await expect(videoUploadUrl(c, production().id, { index: 1 })).rejects.toThrow(/no video waiting/);
   });
 
   it('lets agency admins switch managed videos on and off', async () => {

@@ -165,6 +165,28 @@ export async function markReady(ctx: AuthContext, id: string, input: unknown) {
   return toTask({ ...doc, stages, status: 'ready', ready_at: now, video_urls: data.video_urls, updated_at: now });
 }
 
+const uploadSchema = z.object({
+  index: z.number().int().min(0).max(4),
+  mime_type: z.enum(['video/mp4', 'video/quicktime', 'video/webm']).optional(),
+});
+
+/**
+ * Where to upload a finished video (the content service's storage): the browser PUTs the file straight to
+ * upload_url with these headers, then the returned video_url is attached with markReady.
+ */
+export async function videoUploadUrl(ctx: AuthContext, id: string, input: unknown) {
+  const data = validate(uploadSchema)(input);
+  const doc = await taskFor(ctx, id);
+  if (doc.status === 'ready') throw new Error('This video is already ready');
+  const detail = await sm<{ posts?: Post[] }>(`sm/job?job_id=${encodeURIComponent(doc.job_id)}`);
+  const post = (detail.posts ?? []).filter((p) => p.type === 'video' && p.status !== 'ready')[data.index];
+  if (!post) throw new Error('This campaign has no video waiting there');
+  const r = await sm<{ upload_url?: string; method?: string; headers?: Record<string, string>; video_url?: string; expires_in_seconds?: number }>(
+    'sm/post/video-upload-url', { method: 'POST', body: { post_id: post.post_id, mime_type: data.mime_type ?? 'video/mp4' } });
+  if (!r.upload_url || !r.video_url) throw new Error('Could not get an upload link. Please try again.');
+  return { upload_url: r.upload_url, method: r.method ?? 'PUT', headers: r.headers ?? { 'Content-Type': data.mime_type ?? 'video/mp4' }, video_url: r.video_url };
+}
+
 /** The person who asked for the video, and the business's admins. */
 async function emailCustomer(db: Collections, doc: ProductionDoc) {
   const admins = await db.subAccountMemberships.find({ sub_account_id: doc.sub_account_id, role: 'admin', revoked_at: null }).toArray();

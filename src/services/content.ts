@@ -274,7 +274,8 @@ export async function getJob(ctx: AuthContext, input: unknown) {
   if (result.done) {
     // Only what was actually created counts: failed videos and images are given back.
     // Campaigns finished before images were given back (no images_charged yet) are corrected too.
-    const ready = (type: 'image' | 'video') => result.posts.filter((p) => p.type === type && p.status === 'ready').length;
+    // Videos our team is still making (in_production) are being made, so they stay counted.
+    const ready = (type: 'image' | 'video') => result.posts.filter((p) => p.type === type && (p.status === 'ready' || (p.status as string) === 'in_production')).length;
     await ctx.db.reservations.updateOne(
       { job_id: data.job_id, sub_account_id: account.id, $or: [{ state: { $in: ['accepted', 'uncertain'] } }, { state: 'done', images_charged: { $exists: false } }] },
       { $set: { state: 'done', charged: ready('video'), images_charged: ready('image') } },
@@ -282,7 +283,10 @@ export async function getJob(ctx: AuthContext, input: unknown) {
   }
   // Videos made by our team: the production overview (each stage, how far it has got, when it'll be ready).
   const production = await productionForJob(ctx.db, data.job_id);
-  return production ? { ...result, production } : result;
+  if (!production) return result;
+  // The app shows a video our team is making like one still being created (with the agents' progress).
+  const posts = result.posts.map((p) => ((p.status as string) === 'in_production' ? { ...p, status: 'generating' as const } : p));
+  return { ...result, posts, production };
 }
 
 export async function loadGhlAccounts(ctx: AuthContext, input: unknown) {
