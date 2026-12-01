@@ -101,6 +101,9 @@ const publicUrl = (field: "logo_url" | "music_url") =>
 /** Defaults the content service uses when a brand has no finishing settings. */
 export const VIDEO_FINISH_DEFAULTS = { music_volume: "15%", subtitles: true, video_finish: true } as const;
 
+/** What the customer mainly wants from social media; the content service shapes every campaign around it. */
+export const GOALS = ["awareness", "enquiries", "leads", "sales", "engagement"] as const;
+export type Goal = (typeof GOALS)[number];
 export const brandSchema = z.object({
   client_id: clientIdSchema,
   name: limited("name").trim().min(1, "Business name is required"),
@@ -114,6 +117,8 @@ export const brandSchema = z.object({
   language: limited("language").optional(),
   timezone: limited("timezone").optional(),
   image_aspect_ratio: z.enum(SM_RATIOS, { error: "Choose a valid image shape" }).optional(),
+  // The main goal from social media (chosen in onboarding); every campaign and plan is shaped around it.
+  goal: z.enum(GOALS, { error: "Choose a goal" }).nullish(),
   // GHL sub-account, user and token are assigned by n8n when the brand is saved; the app never sends them.
   ghl_accounts: z.array(z.object({ id: z.string().max(300), platform: z.string().max(50), name: z.string().max(200).optional(), isExpired: z.boolean().optional(), enabled: z.boolean().optional() }).passthrough()).max(50).optional(),
   // Video finishing (applied by the content service before a video is ready). Empty URLs mean "none".
@@ -271,9 +276,6 @@ export const MAX_CAMPAIGN_IMAGES = 31;
 export const MAX_CAMPAIGN_VIDEOS = 10;
 /** Days a campaign's posting times can be spread over. */
 export const PLAN_DAYS = [7, 14, 30] as const;
-/** What the customer mainly wants from social media; the content service shapes every campaign around it. */
-export const GOALS = ["awareness", "enquiries", "leads", "sales", "engagement"] as const;
-export type Goal = (typeof GOALS)[number];
 /** The kind of post (from the content service's plan and on every post). */
 export const POST_TYPES = ["educational", "authority", "lead_generation", "customer_focused", "behind_the_scenes", "social_proof", "offer", "conversation"] as const;
 export type PostType = (typeof POST_TYPES)[number];
@@ -434,6 +436,8 @@ export type Post = {
   publish_platforms?: PublishPlatform[] | null;
   /** The kind of post, e.g. educational or offer (see POST_TYPES). */
   post_type?: string | null;
+  /** Which engine makes a video post, set when the campaign is created (null for images). */
+  video_provider?: VideoProvider | null;
   /** Claude Director videos: the story and the independent quality check. */
   director?: {
     logline?: string | null; pattern?: string | null; style?: string | null; voice?: string | null;
