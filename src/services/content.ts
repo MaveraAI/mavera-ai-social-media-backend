@@ -6,7 +6,8 @@ import type { Collections } from '@/lib/db/mongo.server';
 import { withTransaction } from '@/lib/db/mongo.server';
 import { defaultPlan } from '@/lib/mavera/plans.server';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
-import { BRAND_LIMITS, REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, rescheduleSchema, cancelScheduleSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
+import { missingQuestions } from './director-questions';
+import { BRAND_LIMITS, directorRequestSchema, type DirectorQuestion, REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, rescheduleSchema, cancelScheduleSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
 import { hasProduct, monthKey, type SubAccount } from '@/lib/mavera/tenant-shared';
 import { maybeSendContentAlert } from '@/services/content-alerts';
 import { accountForClient, requireAgency, reserveVideos, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
@@ -190,6 +191,50 @@ export async function readWebsite(ctx: AuthContext, input: unknown): Promise<{ p
     profile[field] = value.trim().slice(0, BRAND_LIMITS[field]);
   }
   return { profile };
+}
+
+// ---------- The AI director: questions only about what the idea is missing ----------
+
+export { missingQuestions };
+
+/**
+ * Keeps only well-formed questions from the content service: up to 3, each with 2-5 short options. An empty list is a
+ * valid answer (the idea already covers everything); null means the reply couldn't be used.
+ */
+export function cleanDirectorQuestions(raw: unknown): DirectorQuestion[] | null {
+  const raw_list = (raw as { questions?: unknown })?.questions;
+  if (!Array.isArray(raw_list)) return null;
+  const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : '');
+  const questions = raw_list.flatMap((q, i) => {
+    const item = (q ?? {}) as Record<string, unknown>;
+    const question = text(item['question'], 120);
+    const options = (Array.isArray(item['options']) ? item['options'] : []).map((o) => text(o, 80)).filter(Boolean).slice(0, 5);
+    const id = text(item['id'], 40).toLowerCase().replace(/[^a-z0-9_-]/g, '') || `q${i + 1}`;
+    return question && options.length >= 2 ? [{ id, question, options }] : [];
+  }).slice(0, 3);
+  return raw_list.length && !questions.length ? null : questions;
+}
+
+/**
+ * The AI director reads the customer's idea and asks only about what it's missing (0-3 questions): written by AI in
+ * the content service (sm/video/director-questions), or, when that isn't there yet, slow or fails, our own check of
+ * the brief. No questions means the idea is complete and the videos are made straight away.
+ */
+export async function directorQuestions(ctx: AuthContext, input: unknown): Promise<{ questions: DirectorQuestion[]; source: 'ai' | 'built_in' }> {
+  const data = validate(directorRequestSchema)(input);
+  requireSocials(await accountForClient(ctx.db, ctx.userId, data.client_id));
+  try {
+    const result = await sm<unknown>('sm/video/director-questions', { method: 'POST', body: data, timeoutMs: 20_000 });
+    const questions = cleanDirectorQuestions(result);
+    if (questions) return { questions, source: 'ai' };
+  } catch (error) {
+    console.warn('[director] Using our own check of the brief', error instanceof Error ? error.message : error);
+  }
+  // The business profile says what kind of business it is when the idea doesn't (for answers that fit it).
+  const profile = await sm<{ brands?: Brand[] }>(`sm/brands?client_id=${encodeURIComponent(data.client_id)}`, { timeoutMs: 8_000 })
+    .then((r) => { const b = r.brands?.find((x) => x.client_id === data.client_id); return [b?.name, b?.description].filter(Boolean).join(' '); })
+    .catch(() => '');
+  return { questions: missingQuestions(data.brief, profile), source: 'built_in' };
 }
 
 /**

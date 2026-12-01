@@ -330,6 +330,13 @@ export const planCounts = (calendar: PlanRow[]) => ({
 export const VIDEO_PROVIDERS = ["gemini", "claude"] as const;
 export type VideoProvider = (typeof VIDEO_PROVIDERS)[number];
 
+/** The AI director: questions about how a campaign's videos should look, written for the customer's idea. */
+export type DirectorQuestion = { id: string; question: string; options: string[] };
+export const directorRequestSchema = z.object({
+  client_id: clientIdSchema,
+  brief: z.string().trim().min(3, "Describe your idea first").max(10000, "Campaign brief must be 10,000 characters or fewer"),
+});
+
 export const jobSchema = z
   .object({
     client_id: clientIdSchema,
@@ -349,6 +356,9 @@ export const jobSchema = z
     approved_plan: approvedPlanSchema.optional(),
     // Optional files (images, PDFs) the AI should match: up to 5, uploaded first with POST /sm/reference.
     references: z.array(referenceSchema).max(REFERENCE_MAX_FILES, `Attach ${REFERENCE_MAX_FILES} references or fewer`).optional(),
+    // The AI director's choices for the videos (question → chosen answer), e.g. { "Opening shot": "Close-up of the latte art" }.
+    // Also written into the brief, so the video follows them either way.
+    direction: z.record(z.string().trim().min(1).max(120), z.string().trim().min(1).max(120)).refine((d) => Object.keys(d).length <= 6, "Choose up to 6 directions").optional(),
   })
   .refine((j) => j.image_posts + j.video_posts >= 1, "Request at least one image or video");
 

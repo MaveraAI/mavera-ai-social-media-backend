@@ -47,6 +47,8 @@ v1.get('/brands', async (c) => {
 });
 v1.post('/brands', async (c) => c.json(await content.saveBrand(c.var.auth, await readJson(c))));
 v1.post('/brands/website', async (c) => c.json(await content.readWebsite(c.var.auth, await readJson(c))));
+// The AI director's questions about how a campaign's videos should look (built-in ones when the content service can't).
+v1.post('/content/director-questions', async (c) => c.json(await content.directorQuestions(c.var.auth, await readJson(c))));
 v1.post('/brands/import', async (c) => c.json(await content.importExistingBrands(c.var.auth)));
 v1.get('/brands/:clientId/ghl-accounts', async (c) => c.json(await content.loadGhlAccounts(c.var.auth, { client_id: c.req.param('clientId') })));
 
