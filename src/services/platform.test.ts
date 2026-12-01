@@ -91,11 +91,11 @@ describe('Front Desk voice minutes', () => {
 });
 
 describe('upgrading the plan', () => {
-  it("opens Stripe's customer portal with the person's email filled in, or the pricing page until it's set up", async () => {
+  it("opens Stripe's customer portal with the person's email filled in, and never the pricing page", async () => {
     expect(await billingLinks(ctx(), { STRIPE_PORTAL_URL: 'https://billing.stripe.com/p/login/test_123' })).toEqual({
-      manage_url: 'https://billing.stripe.com/p/login/test_123?prefilled_email=sara%40example.com', pricing_url: 'https://mavera.ai/pricing',
+      manage_url: 'https://billing.stripe.com/p/login/test_123?prefilled_email=sara%40example.com',
     });
-    expect(await billingLinks(ctx(), {})).toEqual({ manage_url: null, pricing_url: 'https://mavera.ai/pricing' });
+    expect(await billingLinks(ctx(), {})).toEqual({ manage_url: null });
   });
 
   it('tells Front Desk about a plan change at once, and never fails the change when Front Desk is down', async () => {

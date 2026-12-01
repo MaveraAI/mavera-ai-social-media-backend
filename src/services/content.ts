@@ -21,7 +21,7 @@ function safeBrand(brand: Brand): Brand {
 }
 /** Creating, changing and publishing content needs a plan with Socials (Solo on its own doesn't include it). */
 function requireSocials(account: Pick<SubAccount, 'products'>) {
-  if (!hasProduct(account, 'socials')) throw new Error('Your plan does not include Socials. Upgrade on mavera.ai/pricing to create and publish content.');
+  if (!hasProduct(account, 'socials')) throw new Error('Your plan does not include Socials. Change your plan in Manage plan & billing to create and publish content.');
 }
 async function jobForAccount(db: Collections, userId: string, jobId: string) {
   const result = await sm<{ job: Job | null; progress?: Progress; done: boolean; posts: Post[] }>(`sm/job?job_id=${encodeURIComponent(jobId)}`);

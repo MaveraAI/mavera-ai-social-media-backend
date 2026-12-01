@@ -25,7 +25,7 @@ export async function frontDeskLink(ctx: AuthContext, input: unknown, env: Recor
   // next: the Front Desk page to open, e.g. /setup for the guided setup after onboarding.
   const data = validate(z.object({ account_id: z.string().uuid(), next: z.enum(['/', '/setup']).optional() }))(input);
   const account = await accountById(ctx.db, ctx.userId, data.account_id);
-  if (!hasProduct(account, 'front_desk')) throw new Error('Your plan does not include Front Desk. Upgrade on mavera.ai/pricing to add it.');
+  if (!hasProduct(account, 'front_desk')) throw new Error('Your plan does not include Front Desk. Change your plan in Manage plan & billing to add it.');
   const base = frontDeskUrl(env);
   const secret = env['FRONTDESK_SSO_SECRET'];
   // ?sso=off tells Front Desk's sign-in page not to send the person straight back here (no loop).
@@ -119,12 +119,10 @@ export async function usageReportForBilling(db: AuthContext['db'], month: string
 
 // ---------- Upgrading and managing the plan ----------
 
-export const PRICING_URL = 'https://mavera.ai/pricing';
-
 /**
  * Where "Manage plan & billing" and the Upgrade buttons go: Stripe's customer portal (STRIPE_PORTAL_URL, its no-code
  * login link, with the person's email filled in), where they upgrade, downgrade, cancel or change their card.
- * Without it, the pricing page.
+ * Null until it's set up: the app then stays on its own Plan & billing page (we don't send people to mavera.ai/pricing).
  */
 export async function billingLinks(ctx: AuthContext, env: Record<string, string | undefined> = process.env) {
   const portal = env['STRIPE_PORTAL_URL']?.trim();
@@ -134,7 +132,7 @@ export async function billingLinks(ctx: AuthContext, env: Record<string, string 
     if (ctx.user.email) url.searchParams.set('prefilled_email', ctx.user.email);
     manage = url.toString();
   }
-  return { manage_url: manage, pricing_url: PRICING_URL };
+  return { manage_url: manage };
 }
 
 /**
