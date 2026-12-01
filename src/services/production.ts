@@ -7,7 +7,8 @@ import type { AuthContext } from '@/http';
 import { primaryFrontendUrl } from '@/config';
 import type { Collections, ProductionDoc } from '@/lib/db/mongo.server';
 import { renderEmail } from '@/lib/email-template.server';
-import { sendMail } from '@/lib/mail.server';
+import { sendMail, type Mail } from '@/lib/mail.server';
+import { onboardingViaN8n, sendOnboardingEmail } from '@/lib/onboarding-mail.server';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
 import { label, validate, type Post } from '@/lib/mavera/sm-shared';
 import { accountById, iso, requireAgency } from '@/lib/mavera/tenant.server';
@@ -17,9 +18,20 @@ import {
 } from '@/lib/mavera/production-shared';
 import { z } from 'zod';
 
+/**
+ * Sends through the same n8n email flow as the onboarding email (from maverick@mavera.ai as "Mavera AI") when it is
+ * set up (ONBOARDING_EMAIL_WEBHOOK_URL), otherwise through Resend. Never throws.
+ */
+export async function deliver(mail: Mail & { html: string }): Promise<boolean> {
+  if (onboardingViaN8n()) {
+    if (await sendOnboardingEmail({ to: mail.to, subject: mail.subject, html: mail.html }).catch(() => false)) return true;
+  }
+  return sendMail(mail).catch(() => false);
+}
+
 /** Who hears about new video requests (comma-separated; PRODUCTION_TEAM_EMAIL overrides). */
 export const productionTeamEmails = () =>
-  (process.env['PRODUCTION_TEAM_EMAIL'] || 'solomon@mavera.ai').split(',').map((e) => e.trim()).filter(Boolean);
+  (process.env['PRODUCTION_TEAM_EMAIL'] || 'hello@mavera.ai').split(',').map((e) => e.trim()).filter(Boolean);
 
 const idSchema = z.string().uuid('Video request not found');
 
@@ -122,7 +134,7 @@ export async function startProduction(db: Collections, input: {
   };
   await db.productions.insertOne(doc);
   const mail = newRequestEmail(doc, `${primaryFrontendUrl()}/production?request=${doc.id}`);
-  for (const to of productionTeamEmails()) await sendMail({ to, ...mail }).catch(() => false);
+  for (const to of productionTeamEmails()) await deliver({ to, ...mail });
   return doc;
 }
 
@@ -224,7 +236,7 @@ async function emailCustomer(db: Collections, doc: ProductionDoc) {
   const users = admins.length ? await db.users.find({ _id: { $in: admins.map((a) => a.user_id) } }).toArray() : [];
   const to = [...new Set([doc.requested_by, ...users.map((u) => u.email)].filter((e): e is string => !!e))];
   const mail = readyEmail(doc.business, doc.videos, `${primaryFrontendUrl()}/workspace?job=${encodeURIComponent(doc.job_id)}`);
-  for (const address of to) await sendMail({ to: address, ...mail }).catch(() => false);
+  for (const address of to) await deliver({ to: address, ...mail });
 }
 
 /** Agency admins switch managed videos on or off for a business. */
