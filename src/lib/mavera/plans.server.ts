@@ -36,7 +36,7 @@ export function defaultPlan(env: Record<string, string | undefined> = process.en
 // /subscriptions/update). Extra Front Desk minutes: 25p each on Front Desk; still to be decided for Growth Team and
 // Compact.
 
-export const PLAN_IDS = ['socials', 'solo', 'solo_socials', 'growth_team', 'compact'] as const;
+export const PLAN_IDS = ['socials', 'solo', 'solo_socials', 'growth_team', 'compact', 'compact_starter', 'compact_professional'] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
 /** The parts of the platform a plan opens: Social, Front Desk (AI voice receptionist) and Mavera Chat. */
 export type Product = PlatformProduct;
@@ -61,6 +61,9 @@ const CATALOGUE: Record<PlanId, Allowances> = {
   solo_socials: { products: ['socials', 'front_desk'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 30, phone_numbers: 1, monthly_outreach_people: 0, extra_minute_pence: 25 },
   growth_team: { products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 300, phone_numbers: 1, monthly_outreach_people: 4000, extra_minute_pence: null },
   compact: { products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 20, monthly_image_limit: 60, monthly_voice_minutes: 1000, phone_numbers: 1, monthly_outreach_people: 4000, extra_minute_pence: null },
+  // Compact's two options on mavera.ai/pricing (minutes from the pricing page; videos, images and outreach as Compact).
+  compact_starter: { products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 20, monthly_image_limit: 60, monthly_voice_minutes: 500, phone_numbers: 1, monthly_outreach_people: 4000, extra_minute_pence: null },
+  compact_professional: { products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 20, monthly_image_limit: 60, monthly_voice_minutes: 1250, phone_numbers: 1, monthly_outreach_people: 4000, extra_minute_pence: null },
 };
 
 /** A paid plan with its allowances. */

@@ -49,6 +49,17 @@ describe('plan changes from Stripe', () => {
     expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'compact', monthly_video_limit: 20, monthly_image_limit: 60, monthly_voice_minutes: 1000, phone_numbers: 1, monthly_outreach_people: 4000 });
   });
 
+  it("accepts Compact's two options and an event time with milliseconds, as Usman's Stripe flow sends them", async () => {
+    expect(planFor('compact_starter')).toMatchObject({ label: 'Mavera Compact Starter', products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 20, monthly_image_limit: 60, monthly_voice_minutes: 500, monthly_outreach_people: 4000 });
+    expect(planFor('compact_professional')).toMatchObject({ label: 'Mavera Compact Professional', monthly_voice_minutes: 1250 });
+    const d = db();
+    const r = await update(d, { stripe_customer_id: 'cus_A1', plan: 'compact_professional', status: 'active', event_time: '2026-12-01T16:05:00.000Z' });
+    expect(r.body.data).toMatchObject({ applied: true, plan: 'compact_professional', monthly_voice_minutes: 1250 });
+    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'compact_professional', monthly_video_limit: 20, monthly_image_limit: 60, monthly_voice_minutes: 1250 });
+    await update(d, { stripe_customer_id: 'cus_A1', plan: 'compact_starter', status: 'active', event_time: '2026-12-01T18:00:00.000+01:00' });
+    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'compact_starter', monthly_voice_minutes: 500 });
+  });
+
   it('finds the business by its owner email and links the Stripe customer the first time', async () => {
     const d = db();
     d.subAccounts.rows[0]!['stripe_customer_id'] = null;
