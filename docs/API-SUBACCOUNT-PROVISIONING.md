@@ -35,6 +35,8 @@ Locally: `http://localhost:3000/api/public/v1/subaccounts/create`
 | `brand_name` | Yes | 1–120 characters, with at least 2 letters or numbers |
 | `client_id` | No | Permanent brand ID: 2–50 lowercase letters, numbers or dashes. Generated from `brand_name` when omitted (`John's Clothing Brand` → `john-s-clothing-brand`), the same rule as the brand form. |
 | `timezone` | No | IANA timezone, e.g. `Europe/London` (the default) |
+| `plan` | No | The plan bought on mavera.ai/pricing: `socials`, `solo`, `solo_socials`, `growth_team` or `compact` (see Plans). `socials` when omitted. |
+| `stripe_customer_id` | No | The Stripe customer who paid (`cus_...`). Recommended: later plan changes find the business by it. One business per Stripe customer. |
 
 ## What gets created
 
@@ -42,7 +44,7 @@ Locally: `http://localhost:3000/api/public/v1/subaccounts/create`
 2. **Sub-account** in the agency, with the **default plan** (see Configuration).
 3. **Membership**: the user is the sub-account's **administrator**, so they can edit their brand, connect GHL and invite colleagues.
 4. **Brand profile** in the content service, with the same defaults as the brand form (Instagram and Facebook, British English, 4:5 images).
-5. **"Set your password" email** with a secure link (valid for 1 hour; afterwards the user can use "Forgot password?" on the log in page).
+5. **"Set your password" email**, worded for the plan they bought (what it includes and its allowances), with a secure link (valid for 1 hour; afterwards the user can use "Forgot password?" on the log in page).
 
 Steps 1–3 run in one database transaction. If step 4 fails, steps 1–3 are undone, so a failed request never leaves a half-created account.
 
@@ -61,6 +63,9 @@ Steps 1–3 run in one database transaction. If step 4 fails, steps 1–3 are un
     "plan": "default",
     "monthly_video_limit": 10,
     "monthly_image_limit": 30,
+    "products": ["socials"],
+    "monthly_voice_minutes": 0,
+    "monthly_automation_tokens": 750,
     "password_setup_email_sent": true
   }
 }
@@ -82,6 +87,37 @@ Steps 1–3 run in one database transaction. If step 4 fails, steps 1–3 are un
 | 503 | `PROVISIONING_API_SECRET` not set on the server | `This API is not configured yet` |
 
 All responses use `{ "success": false, "message": "..." }` for errors.
+
+## Plans
+
+Send the plan from the Stripe checkout. Each plan opens parts of the platform and sets the monthly allowances:
+
+| `plan` | Opens | Videos / images | Voice minutes | Automation tokens |
+|---|---|---|---|---|
+| `socials` | Social | 10 / 30 | 0 | 750 |
+| `solo` | Front Desk | 0 / 0 | 30 | 500 |
+| `solo_socials` | Social + Front Desk | 10 / 30 | 30 | 1,250 |
+| `growth_team` | Social + Front Desk | 10 / 30 | 300 | 4,000 |
+| `compact` | Social + Front Desk + Mavera Chat | 10 / 30 | 1,000 | 10,000 |
+
+Video and image allowances follow `DEFAULT_MONTHLY_VIDEO_LIMIT` and `DEFAULT_MONTHLY_IMAGE_LIMIT`. Still to confirm: Compact minutes (the pricing page shows 500 for Starter and 1,250 for Professional) and whether Solo + Socials is simply both allowances together.
+
+## Plan changes: `POST /api/public/v1/subscriptions/update`
+
+Call this from Stripe webhooks when a subscription is upgraded, downgraded, renewed, fails to pay or is cancelled. Same `Authorization` header and rate limit as above.
+
+```json
+{ "stripe_customer_id": "cus_123", "plan": "compact", "status": "active", "event_time": "2026-12-01T10:00:00Z" }
+```
+
+| Field | Required | Rules |
+|---|---|---|
+| `stripe_customer_id` or `email` | One of them | Finds the business: by Stripe customer first, else by the owner's email. Add `client_id` when that email owns more than one business. |
+| `plan` | No | The plan they have now. Omit it to keep the current plan (for example a failed payment). |
+| `status` | Yes | `active`; `past_due` (access stays open while Stripe retries); `cancelled` (the login stays, every allowance becomes 0 until they are active again). |
+| `event_time` | Recommended | When Stripe created the event. An event older than the last change applied is ignored (`applied: false`), so out-of-order webhooks never undo a newer change. |
+
+**200** returns the business with its plan, status, `products` and allowances, plus `applied`. **404** when no business matches; **409** when the email owns several businesses (send `client_id`) or the business is linked to a different Stripe customer.
 
 ## Example (cURL)
 

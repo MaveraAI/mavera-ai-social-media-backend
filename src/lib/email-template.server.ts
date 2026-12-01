@@ -2,6 +2,8 @@
 // black footer. Built with tables and inline styles so they look right in Gmail, Outlook and Apple Mail.
 // Every value from users (names, brand names) is escaped before it goes into the HTML.
 
+import type { PlanId } from '@/lib/mavera/plans.server';
+
 const VIOLET = '#7B2DE8';
 const INK = '#0e0c12';
 const GREY = '#838382';
@@ -117,22 +119,87 @@ const greeting = (name: string | null | undefined) => (firstName(name) ? `, ${fi
 
 // ---------- The four Mavera emails ----------
 
-export type WelcomeInfo = { name?: string | null; brandName?: string | null; videos?: number; images?: number };
+export type WelcomeInfo = {
+  name?: string | null; brandName?: string | null;
+  /** The plan bought on mavera.ai/pricing; the email says what it includes. Socials when missing. */
+  plan?: PlanId;
+  videos?: number; images?: number; voiceMinutes?: number; tokens?: number;
+};
 
-/** Account created through the provisioning API: choose a password. */
-export function welcomeEmail(url: string, info: WelcomeInfo = {}) {
-  return renderEmail({
+type WelcomeCopy = { product: string; subject: string; title: string; intro: string; ticks: string[]; steps: string[] };
+const PASSWORD_STEP = 'Choose your password using the button below.';
+
+/** What each plan's welcome email says (mavera.ai/pricing). */
+const WELCOME_COPY: Record<PlanId, WelcomeCopy> = {
+  socials: {
+    product: 'Mavera Socials',
     subject: 'Set up your Mavera Socials account',
-    preheader: 'Your Mavera Socials account is ready. Choose a password to sign in.',
-    eyebrow: 'Your account is ready',
-    title: `Welcome to Mavera Socials${greeting(info.name)}`,
+    title: 'Welcome to Mavera Socials',
     intro: 'Your Mavera Socials account is ready. Choose a password and you can start creating on-brand images and videos straight away.',
+    ticks: ['On-brand images, videos and captions from a simple brief', 'Your own photos and PDFs as references', 'Scheduled posting to your connected social accounts'],
+    steps: [PASSWORD_STEP, 'Add your brand details: tone of voice, audience, colours and logo.', 'Connect your social accounts and create your first campaign.'],
+  },
+  solo: {
+    product: 'Mavera Front Desk',
+    subject: 'Set up your Mavera Front Desk account',
+    title: 'Welcome to Mavera Front Desk',
+    intro: 'Your Mavera Front Desk account is ready. Choose a password and set up your AI receptionist, so every call is answered, day and night.',
+    ticks: ['AI call answering and enquiry capture, 24/7', 'Appointments booked and call summaries sent to you', 'A clear next step for every caller'],
+    steps: [PASSWORD_STEP, 'Tell us about your business: opening hours, services and the questions callers ask.', 'Set up your AI receptionist and connect your phone number.'],
+  },
+  solo_socials: {
+    product: 'Mavera AI',
+    subject: 'Set up your Mavera AI account',
+    title: 'Welcome to Mavera AI',
+    intro: 'Your account is ready with **Mavera Front Desk** and **Mavera Socials**. Choose one password for both: your AI receptionist answers your calls, and your AI social team creates your content.',
+    ticks: ['AI call answering, appointments and call summaries', 'On-brand images, videos and captions from a simple brief', 'Scheduled posting to your connected social accounts'],
+    steps: [PASSWORD_STEP, 'Tell us about your business once: your AI receptionist and your content both use it.', 'Set up your AI receptionist, connect your social accounts and create your first campaign.'],
+  },
+  growth_team: {
+    product: 'Mavera Growth Team',
+    subject: 'Set up your Mavera Growth Team',
+    title: 'Welcome to your Mavera Growth Team',
+    intro: 'Your Mavera Growth Team is ready. Choose a password and your AI team starts turning enquiries and conversations into organised follow-ups and consistent engagement.',
+    ticks: ['Social content and campaign coordination', 'WhatsApp, website and social response flows', 'Follow-ups for enquiries already in your system', 'AI call answering with Mavera Front Desk'],
+    steps: [PASSWORD_STEP, 'Tell us about your business once: every part of your AI team uses it.', 'Connect your phone number, social accounts and messaging channels.'],
+  },
+  compact: {
+    product: 'Mavera Compact',
+    subject: 'Set up your Mavera Compact account',
+    title: 'Welcome to Mavera Compact',
+    intro: 'Your business now has one coordinated AI team. Choose a password and your AI Coordinator connects specialist agents across calls, content and chat, so work moves with fewer gaps.',
+    ticks: ['Mavera Front Desk: AI call answering, appointments and call summaries', 'Mavera Socials: on-brand images, videos and scheduled posts', 'Mavera Chat: your AI Coordinator, on hand whenever you need it', 'Everyday business reporting and standard workflows'],
+    steps: [PASSWORD_STEP, 'Tell us about your business once: every agent uses it.', 'Connect your phone number and social accounts, then meet your AI Coordinator in Mavera Chat.'],
+  },
+};
+
+const count = (n: number) => n.toLocaleString('en-GB');
+/** "10 videos per month", ... for the allowances the plan includes (anything 0 or unknown is left out). */
+function allowanceLines(info: WelcomeInfo) {
+  const lines: string[] = [];
+  if (info.videos) lines.push(`${count(info.videos)} videos per month`);
+  if (info.images) lines.push(`${count(info.images)} images per month`);
+  if (info.voiceMinutes) lines.push(`${count(info.voiceMinutes)} voice minutes per month`);
+  if (info.tokens) lines.push(`${count(info.tokens)} automation tokens per month`);
+  return lines;
+}
+
+/** Account created through the provisioning API: choose a password. The content follows the plan they bought. */
+export function welcomeEmail(url: string, info: WelcomeInfo = {}) {
+  const copy = WELCOME_COPY[info.plan ?? 'socials'];
+  const allowances = allowanceLines(info);
+  return renderEmail({
+    subject: copy.subject,
+    preheader: `Your ${copy.product} account is ready. Choose a password to sign in.`,
+    eyebrow: 'Your account is ready',
+    title: `${copy.title}${greeting(info.name)}`,
+    intro: copy.intro,
     card: {
       label: 'What you get',
-      ticks: ['On-brand images, videos and captions from a simple brief', 'Your own photos and PDFs as references', 'Scheduled posting to your connected social accounts'],
-      ...(info.videos !== undefined && info.images !== undefined ? { footerLabel: 'Your allowances', footerLines: [`${info.videos} videos per month`, `${info.images} images per month`] } : {}),
+      ticks: copy.ticks,
+      ...(allowances.length ? { footerLabel: 'Your allowances', footerLines: allowances } : {}),
     },
-    steps: ['Choose your password using the button below.', 'Add your brand details: tone of voice, audience, colours and logo.', 'Connect your social accounts and create your first campaign.'],
+    steps: copy.steps,
     button: { label: 'Set my password', url },
     smallPrint: 'This link works for 1 hour. After that, use "Forgot password?" on the log in page to get a new one. If you didn\'t expect this email, you can ignore it.',
   });

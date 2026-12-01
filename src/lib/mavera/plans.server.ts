@@ -29,3 +29,43 @@ export function defaultPlan(env: Record<string, string | undefined> = process.en
     monthly_image_limit: limitFrom(env, 'DEFAULT_MONTHLY_IMAGE_LIMIT', DEFAULT_MONTHLY_LIMITS.images),
   };
 }
+
+// ---------- Paid plans (mavera.ai/pricing) ----------
+// What each plan unlocks and its monthly allowances. Stripe purchases send the plan name to the provisioning API
+// (and plan changes to /subscriptions/update). Video and image allowances follow DEFAULT_MONTHLY_*_LIMIT.
+// Still to confirm with the business: Compact minutes (1,000 here; the pricing page shows 500 for Starter and
+// 1,250 for Professional) and whether Solo + Socials is simply both allowances together.
+
+export const PLAN_IDS = ['socials', 'solo', 'solo_socials', 'growth_team', 'compact'] as const;
+export type PlanId = (typeof PLAN_IDS)[number];
+/** The parts of the platform a plan opens: Social, Front Desk (AI call answering) and Mavera Chat. */
+export type Product = 'socials' | 'front_desk' | 'chat';
+
+export type PaidPlan = Plan & {
+  id: PlanId;
+  label: string;
+  products: Product[];
+  monthly_voice_minutes: number;
+  monthly_automation_tokens: number;
+};
+
+const CATALOGUE: Record<PlanId, { label: string; products: Product[]; content: boolean; monthly_voice_minutes: number; monthly_automation_tokens: number }> = {
+  socials: { label: 'Mavera Socials', products: ['socials'], content: true, monthly_voice_minutes: 0, monthly_automation_tokens: 750 },
+  solo: { label: 'Mavera Front Desk Solo', products: ['front_desk'], content: false, monthly_voice_minutes: 30, monthly_automation_tokens: 500 },
+  solo_socials: { label: 'Mavera Solo + Socials', products: ['socials', 'front_desk'], content: true, monthly_voice_minutes: 30, monthly_automation_tokens: 1250 },
+  growth_team: { label: 'Mavera Growth Team', products: ['socials', 'front_desk'], content: true, monthly_voice_minutes: 300, monthly_automation_tokens: 4000 },
+  compact: { label: 'Mavera Compact', products: ['socials', 'front_desk', 'chat'], content: true, monthly_voice_minutes: 1000, monthly_automation_tokens: 10000 },
+};
+
+/** A paid plan with its allowances. Plans without Social content get no videos or images. */
+export function planFor(id: PlanId, env: Record<string, string | undefined> = process.env): PaidPlan {
+  const p = CATALOGUE[id];
+  const content = defaultPlan(env);
+  return {
+    id, name: id, label: p.label, products: [...p.products],
+    monthly_video_limit: p.content ? content.monthly_video_limit : 0,
+    monthly_image_limit: p.content ? content.monthly_image_limit : 0,
+    monthly_voice_minutes: p.monthly_voice_minutes,
+    monthly_automation_tokens: p.monthly_automation_tokens,
+  };
+}

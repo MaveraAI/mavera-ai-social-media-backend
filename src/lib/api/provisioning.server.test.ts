@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Collections } from '@/lib/db/mongo.server';
-import { defaultPlan } from '@/lib/mavera/plans.server';
+import { createHash } from 'node:crypto';
+import { defaultPlan, planFor } from '@/lib/mavera/plans.server';
 import {
   ApiError, hitRateLimit, isAuthorized, parseProvisionInput, provisionSubAccount, requestHash, withIdempotency, type ProvisionDeps,
 } from './provisioning.server';
@@ -135,5 +136,37 @@ describe('rate limiting', () => {
     const blocked = await hitRateLimit(d, 'ip', 3, now);
     expect(blocked).toEqual({ allowed: false, retryAfterSeconds: 30 });
     expect((await hitRateLimit(d, 'ip', 3, now + 60_000)).allowed).toBe(true);
+  });
+});
+
+describe('plans bought on mavera.ai', () => {
+  it('stores the plan, what it opens, its allowances and the Stripe customer, and emails the plan', async () => {
+    const d = db();
+    const sent: unknown[] = [];
+    const paid = parseProvisionInput({ user_name: 'Sara Khan', email: 'sara@example.com', brand_name: 'Bloom Cafe', plan: 'solo_socials', stripe_customer_id: 'cus_123' });
+    const result = await provisionSubAccount({ ...deps(d), plan: planFor('solo_socials', {}), sendPasswordSetup: async (_e, info) => { sent.push(info); return true; } }, paid, 'stripe-checkout-1');
+    expect(result.body['data']).toMatchObject({ plan: 'solo_socials', products: ['socials', 'front_desk'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 30 });
+    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'solo_socials', products: ['socials', 'front_desk'], monthly_voice_minutes: 30, stripe_customer_id: 'cus_123', subscription_status: 'active' });
+    expect(sent[0]).toMatchObject({ plan: 'solo_socials', videos: 10, images: 30, voiceMinutes: 30 });
+  });
+
+  it('gives accounts made without a plan Socials, as before', async () => {
+    const d = db();
+    await provisionSubAccount(deps(d), input);
+    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'socials', products: ['socials'], monthly_video_limit: 10, stripe_customer_id: null });
+  });
+
+  it('refuses a second account for the same Stripe customer, and unknown plans', async () => {
+    const d = db();
+    await provisionSubAccount(deps(d), parseProvisionInput({ user_name: 'A', email: 'a@example.com', brand_name: 'Brand A', plan: 'solo', stripe_customer_id: 'cus_9' }));
+    await expect(provisionSubAccount(deps(d), parseProvisionInput({ user_name: 'B', email: 'b@example.com', brand_name: 'Brand B', plan: 'solo', stripe_customer_id: 'cus_9' }))).rejects.toMatchObject({ status: 409 });
+    expect(() => parseProvisionInput({ user_name: 'A', email: 'a@example.com', brand_name: 'Brand A', plan: 'gold' })).toThrow(ApiError);
+  });
+
+  it('keeps the same request hash for requests without a plan, so earlier Idempotency-Keys still replay', () => {
+    const base = parseProvisionInput({ user_name: 'John Doe', email: 'john@example.com', brand_name: 'Brand' });
+    const expected = createHash('sha256').update(JSON.stringify(['John Doe', 'john@example.com', 'Brand', null, null])).digest('hex');
+    expect(requestHash(base)).toBe(expected);
+    expect(requestHash({ ...base, plan: 'compact' })).not.toBe(expected);
   });
 });
