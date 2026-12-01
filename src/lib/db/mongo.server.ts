@@ -1,7 +1,7 @@
 // Server-only MongoDB access. Import from other *.server.ts modules, or load
 // inside server handlers with `await import('@/lib/db/mongo.server')`.
 import type { PlanId, Product } from '@/lib/mavera/plans.server';
-import type { StageId } from '@/lib/mavera/production-shared';
+import type { ProductionRequest, StageId } from '@/lib/mavera/production-shared';
 import { MongoClient, type ClientSession, type Collection, type Db } from 'mongodb';
 
 export type AgencyDoc = { id: string; name: string; created_at: Date };
@@ -91,6 +91,8 @@ export type ProductionDoc = {
   requested_by: string | null; status: 'in_production' | 'ready';
   stages: { id: StageId; progress: number; started_at: Date | null; done_at: Date | null }[];
   video_urls: string[]; created_at: Date; due_at: Date; ready_at: Date | null; updated_at: Date;
+  /** Everything the customer asked for (missing on the first requests). */
+  request?: ProductionRequest | null;
 };
 /** Better Auth's `user` collection; `_id` is the user's UUID string. */
 export type AuthUserDoc = {

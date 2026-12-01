@@ -7,6 +7,12 @@ const { sm, sent } = vi.hoisted(() => ({ sm: vi.fn(), sent: [] as { to: string; 
 vi.mock('@/lib/mavera/sm-api.server', () => ({ smRequest: sm }));
 vi.mock('@/lib/db/mongo.server', () => ({ withTransaction: <T>(fn: (s: never) => Promise<T>) => fn(undefined as never) }));
 vi.mock('@/lib/mail.server', () => ({ sendMail: async (m: { to: string; subject: string; text: string }) => { sent.push(m); return true; } }));
+// The n8n email flow (the onboarding webhook): off unless a test switches it on.
+const { n8n } = vi.hoisted(() => ({ n8n: { on: false, sent: [] as { to: string; subject: string; html: string }[] } }));
+vi.mock('@/lib/onboarding-mail.server', () => ({
+  onboardingViaN8n: () => n8n.on,
+  sendOnboardingEmail: async (m: { to: string; subject: string; html: string }) => { n8n.sent.push(m); return true; },
+}));
 const { createJob, getJob, revisePost } = await import('./content');
 const { listProductions, markReady, setManagedVideos, updateStage, videoUploadUrl } = await import('./production');
 
@@ -45,7 +51,7 @@ const production = (over: Doc = {}) => ({
   created_at: new Date('2026-12-01T09:00:00Z'), due_at: new Date('2026-12-01T21:00:00Z'), ready_at: null, updated_at: new Date(), ...over,
 });
 
-beforeEach(() => { sm.mockReset(); sent.length = 0; });
+beforeEach(() => { sm.mockReset(); sent.length = 0; n8n.on = false; n8n.sent.length = 0; });
 
 describe('managed videos', () => {
   it('asks the content service only to keep a place for the videos, starts production and emails the team the brief', async () => {
@@ -56,10 +62,25 @@ describe('managed videos', () => {
     const p = c.db.productions.rows[0]!;
     expect(p).toMatchObject({ job_id: 'job_7_new', business: 'Bloom Café', brief: 'New pumpkin spice latte', videos: 1, status: 'in_production', requested_by: 'owner@bloom.example' });
     expect(p['due_at'].getTime() - p['created_at'].getTime()).toBe(12 * 3_600_000);
-    expect(sent.map((m) => m.to)).toEqual(['solomon@mavera.ai']);
-    expect(sent[0]!.subject).toBe('New video request: Bloom Café (1 video)');
-    expect(sent[0]!.text).toContain('New pumpkin spice latte');
-    expect(sent[0]!.text).toContain('Milk swirling');
+    expect(sent.map((m) => m.to)).toEqual(['hello@mavera.ai']);
+    expect(sent[0]!.subject).toBe('New video request: Bloom Café (1 video, 2 images)');
+    // Everything the customer asked for, who asked, and the business profile.
+    for (const part of ['New pumpkin spice latte', 'How should the video open?: Milk swirling', 'Videos: 1', 'Images: 2', 'Platforms: Instagram',
+      'Email: owner@bloom.example', 'Business ID: bloom', 'Campaign ID: job_7_new', 'What they do: Specialty coffee', 'Who it is for: Local commuters']) {
+      expect(sent[0]!.text).toContain(part);
+    }
+    expect(p['request']).toMatchObject({ images: 2, videos: 1, platforms: ['instagram'], requester_email: 'owner@bloom.example', profile: { description: 'Specialty coffee' } });
+  });
+
+  it('emails hello@mavera.ai through the n8n email flow when it is set up', async () => {
+    const c = ctx();
+    n8n.on = true;
+    sm.mockImplementation(async (path: string) => (path.startsWith('sm/brands?') ? { brands: [brand] } : { status: 'planning', job_id: 'job_7_new' }));
+    await createJob(c, request);
+    expect(n8n.sent.map((m) => m.to)).toEqual(['hello@mavera.ai']);
+    expect(n8n.sent[0]!.subject).toBe('New video request: Bloom Café (1 video, 2 images)');
+    expect(n8n.sent[0]!.html).toContain('New pumpkin spice latte');
+    expect(sent).toHaveLength(0);
   });
 
   it('leaves businesses without managed videos, and image-only campaigns, as they were', async () => {

@@ -29,6 +29,20 @@ export type ProductionView = {
 export type ProductionTask = ProductionView & {
   client_id: string; business: string; brief: string; direction: Record<string, string> | null;
   platforms: string[]; requested_by: string | null; video_urls: string[];
+  /** Missing on requests made before it was saved. */
+  request: ProductionRequest | null;
+};
+
+/** Everything the customer asked for, saved with the request (and emailed to the team). */
+export type ProductionRequest = {
+  images: number; videos: number; platforms: string[];
+  start_date: string | null; plan_days: number | null; image_aspect_ratio: string | null;
+  video_seconds: number | null; video_provider: string | null;
+  references: { name: string; url: string; note?: string | undefined }[];
+  plan: { focus: string; calendar: { date: string; post_type: string; media: string; topic?: string | undefined; platforms?: string[] | undefined }[] } | null;
+  requester_name: string | null; requester_email: string | null;
+  /** The business profile when the request was made. */
+  profile: Record<string, string>;
 };
 
 export const freshStages = (): StageState[] => PRODUCTION_STAGES.map((s) => ({ id: s.id, progress: 0, started_at: null, done_at: null }));
