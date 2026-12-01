@@ -51,7 +51,7 @@ export type PaidPlan = Plan & {
 
 const CATALOGUE: Record<PlanId, { label: string; products: Product[]; content: boolean; monthly_voice_minutes: number; monthly_automation_tokens: number }> = {
   socials: { label: 'Mavera Socials', products: ['socials'], content: true, monthly_voice_minutes: 0, monthly_automation_tokens: 750 },
-  solo: { label: 'Mavera Front Desk Solo', products: ['front_desk'], content: false, monthly_voice_minutes: 30, monthly_automation_tokens: 500 },
+  solo: { label: 'Mavera Solo', products: ['front_desk'], content: false, monthly_voice_minutes: 30, monthly_automation_tokens: 500 },
   solo_socials: { label: 'Mavera Solo + Socials', products: ['socials', 'front_desk'], content: true, monthly_voice_minutes: 30, monthly_automation_tokens: 1250 },
   growth_team: { label: 'Mavera Growth Team', products: ['socials', 'front_desk'], content: true, monthly_voice_minutes: 300, monthly_automation_tokens: 4000 },
   compact: { label: 'Mavera Compact', products: ['socials', 'front_desk', 'chat'], content: true, monthly_voice_minutes: 1000, monthly_automation_tokens: 10000 },

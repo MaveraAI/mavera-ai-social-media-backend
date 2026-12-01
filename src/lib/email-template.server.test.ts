@@ -57,16 +57,18 @@ describe('branded emails', () => {
 describe('welcome email per plan', () => {
   it('says what each plan includes, with its allowances', () => {
     const solo = welcomeEmail('https://x/reset', { name: 'Sara Khan', plan: 'solo', videos: 0, images: 0, voiceMinutes: 30, tokens: 500 });
-    expect(solo.subject).toBe('Set up your Mavera Front Desk account');
-    expect(solo.html).toContain('Welcome to Mavera Front Desk, Sara');
+    expect(solo.subject).toBe('Set up your Mavera Solo account');
+    expect(solo.html).toContain('Welcome to Mavera Solo, Sara');
+    expect(solo.html).not.toContain('Front Desk');
     expect(solo.html).toContain('AI call answering and enquiry capture, 24/7');
     expect(solo.html).toContain('30 voice minutes per month');
     expect(solo.html).toContain('500 automation tokens per month');
     expect(solo.html).not.toContain('videos per month');
 
     const both = welcomeEmail('https://x/reset', { plan: 'solo_socials', videos: 10, images: 30, voiceMinutes: 30, tokens: 1250 });
-    expect(both.subject).toBe('Set up your Mavera AI account');
-    expect(both.html).toContain('<strong>Mavera Front Desk</strong> and <strong>Mavera Socials</strong>');
+    expect(both.subject).toBe('Set up your Mavera Solo + Socials account');
+    expect(both.html).toContain('Welcome to Mavera Solo + Socials');
+    expect(both.html).toContain('<strong>Solo</strong> and <strong>Socials</strong>');
     expect(both.html).toContain('10 videos per month');
     expect(both.html).toContain('1,250 automation tokens per month');
 
@@ -77,6 +79,7 @@ describe('welcome email per plan', () => {
     const compact = welcomeEmail('https://x/reset', { plan: 'compact', videos: 10, images: 30, voiceMinutes: 1000, tokens: 10000 });
     expect(compact.subject).toBe('Set up your Mavera Compact account');
     expect(compact.html).toContain('Mavera Chat: your AI Coordinator');
+    for (const m of [growth, compact]) expect(m.html).not.toContain('Front Desk');
     expect(compact.html).toContain('1,000 voice minutes per month');
     expect(compact.text).toContain('10,000 automation tokens per month');
   });
