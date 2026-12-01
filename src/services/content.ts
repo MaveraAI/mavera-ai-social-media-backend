@@ -13,6 +13,11 @@ import { maybeSendContentAlert } from '@/services/content-alerts';
 import { productionForJob, startProduction } from '@/services/production';
 import { accountForClient, requireAgency, reserveVideos, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
 
+/** The business profile saved with a managed video request, for the production team. */
+const PROFILE_FIELDS = ['description', 'audience', 'tone', 'colours', 'website', 'language', 'rules', 'logo_url', 'timezone', 'video_finish', 'music_url', 'subtitles'];
+const profileFor = (brand: Brand) => Object.fromEntries(Object.entries(brand as Record<string, unknown>)
+  .filter(([k, v]) => PROFILE_FIELDS.includes(k) && v !== null && v !== undefined && String(v).trim() !== '')
+  .map(([k, v]) => [k, String(v).slice(0, 2000)]));
 const defaultVideoLimit = () => defaultPlan().monthly_video_limit;
 const defaultImageLimit = () => defaultPlan().monthly_image_limit;
 
@@ -157,7 +162,17 @@ export async function createJob(ctx: AuthContext, input: unknown) {
   try {
     const result = await sm<{ status: string; job_id: string }>('sm/create-content', { method: 'POST', body: managed ? { ...data, managed_videos: true } : data });
     if (managed) {
-      await startProduction(db, { jobId: result.job_id, account, brief: data.prompt, direction: data.direction, videos: data.video_posts, platforms: data.platforms, userId })
+      await startProduction(db, {
+        jobId: result.job_id, account, brief: data.prompt, direction: data.direction, videos: data.video_posts, platforms: data.platforms ?? brand.platforms ?? [], userId,
+        request: {
+          images: data.image_posts, videos: data.video_posts, platforms: data.platforms ?? brand.platforms ?? [],
+          start_date: data.start_date ?? null, plan_days: data.plan_days ?? null, image_aspect_ratio: data.image_aspect_ratio ?? null,
+          video_seconds: data.video_seconds ?? null, video_provider: data.video_provider ?? null,
+          references: (data.references ?? []).map((f) => ({ name: f.name, url: f.url, ...(f.note ? { note: f.note } : {}) })),
+          plan: data.approved_plan ?? null,
+          profile: profileFor(brand),
+        },
+      })
         .catch((error: unknown) => console.error('[production] Could not start production for', result.job_id, error));
     }
     const tracked = await Promise.all([

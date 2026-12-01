@@ -9,11 +9,11 @@ import type { Collections, ProductionDoc } from '@/lib/db/mongo.server';
 import { renderEmail } from '@/lib/email-template.server';
 import { sendMail } from '@/lib/mail.server';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
-import { validate, type Post } from '@/lib/mavera/sm-shared';
+import { label, validate, type Post } from '@/lib/mavera/sm-shared';
 import { accountById, iso, requireAgency } from '@/lib/mavera/tenant.server';
 import {
   PRODUCTION_HOURS, freshStages, managedVideosSchema, productionReadySchema, stageUpdateSchema,
-  type ProductionTask, type ProductionView,
+  type ProductionRequest, type ProductionTask, type ProductionView,
 } from '@/lib/mavera/production-shared';
 import { z } from 'zod';
 
@@ -33,26 +33,54 @@ export function toView(doc: ProductionDoc): ProductionView {
 export function toTask(doc: ProductionDoc): ProductionTask {
   return {
     ...toView(doc), client_id: doc.client_id, business: doc.business, brief: doc.brief, direction: doc.direction,
-    platforms: doc.platforms, requested_by: doc.requested_by, video_urls: doc.video_urls,
+    platforms: doc.platforms, requested_by: doc.requested_by, video_urls: doc.video_urls, request: doc.request ?? null,
   };
 }
 
-/** The team's email about a new video request: the business, the brief, the AI director's choices and the deadline. */
-export function newRequestEmail(doc: Pick<ProductionDoc, 'business' | 'brief' | 'direction' | 'videos' | 'platforms' | 'due_at' | 'requested_by'>, url: string) {
+const PROFILE_LABELS: Record<string, string> = {
+  description: 'What they do', audience: 'Who it is for', tone: 'Tone of voice', colours: 'Brand colours', website: 'Website',
+  language: 'Language', rules: 'Rules', logo_url: 'Logo', timezone: 'Time zone', video_finish: 'Video finish', music_url: 'Music', subtitles: 'Subtitles',
+};
+const platformList = (list: string[]) => list.map(label).join(', ');
+type Value = string | number | null | undefined | false;
+const rows = (pairs: [string, Value][]) =>
+  pairs.filter((x): x is [string, string | number] => x[1] !== null && x[1] !== undefined && x[1] !== false && x[1] !== '').map(([k, v]) => [k, String(v)] as [string, string]);
+
+/**
+ * The team's email about a new video request: everything the customer asked for (the whole brief, how many videos
+ * and images, platforms, dates, settings, reference files, the approved plan, the AI director's choices), who asked,
+ * the business profile and the deadline.
+ */
+export function newRequestEmail(doc: Pick<ProductionDoc, 'business' | 'client_id' | 'job_id' | 'brief' | 'direction' | 'videos' | 'platforms' | 'due_at' | 'requested_by' | 'request'>, url: string) {
+  const r = doc.request;
   const plural = doc.videos === 1 ? 'video' : 'videos';
   const due = doc.due_at.toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-  const direction = Object.entries(doc.direction ?? {}).map(([q, a]) => `${q.replace(/\?$/, '')}: ${a}`);
+  const images = r?.images ?? 0;
+  const imageWord = images === 1 ? 'image' : 'images';
   return renderEmail({
-    subject: `New video request: ${doc.business} (${doc.videos} ${plural})`,
-    preheader: `Due ${due}. The brief and the AI director's choices are inside.`,
+    subject: `New video request: ${doc.business} (${doc.videos} ${plural}${images ? `, ${images} ${imageWord}` : ''})`,
+    preheader: `Due ${due}. The whole brief and everything they chose are inside.`,
     eyebrow: 'New video request',
     title: `${doc.business} needs ${doc.videos} ${plural}`,
-    intro: `Ready by **${due}** (UK time, ${PRODUCTION_HOURS} hours from now). The customer sees the production overview, so update each stage as it's done.`,
-    card: {
-      label: 'The brief', subtitle: doc.brief.slice(0, 1500),
-      ...(direction.length ? { footerLabel: "The AI director's choices", footerLines: direction } : {}),
-      ticks: [`${doc.videos} ${plural}`, ...(doc.platforms.length ? [`For ${doc.platforms.join(', ')}`] : []), ...(doc.requested_by ? [`Requested by ${doc.requested_by}`] : [])],
-    },
+    intro: `Ready by **${due}** (UK time, ${PRODUCTION_HOURS} hours from now). The customer sees the production overview, so update each stage as it's done.${images ? ` The ${images} ${imageWord} in this campaign are made by the AI as usual.` : ''}`,
+    card: { label: 'The whole brief', subtitle: doc.brief },
+    sections: [
+      { heading: 'What they asked for', rows: rows([
+        ['Videos', doc.videos], ['Images', images],
+        ['Platforms', platformList(doc.platforms) || "Not chosen (the business profile's platforms)"],
+        ['Posts start', r?.start_date], ['Spread over', r?.plan_days ? `${r.plan_days} days` : null],
+        ['Video length', r?.video_seconds === 30 ? 'About 30 seconds' : 'About 8 seconds (standard)'],
+        ['Video style', r?.video_provider === 'claude' ? 'Animated explainer (Claude)' : r?.video_provider ? 'Standard (Gemini)' : null],
+        ['Image shape', images ? r?.image_aspect_ratio : null],
+      ]) },
+      { heading: "The AI director's choices", rows: Object.entries(doc.direction ?? {}).map(([q, a]) => [q, a] as [string, string]) },
+      { heading: 'Reference files', rows: (r?.references ?? []).map((f) => [f.name, f.note ? `${f.url}\n${f.note}` : f.url] as [string, string]) },
+      { heading: r?.plan ? `Approved plan: ${r.plan.focus}`.slice(0, 200) : 'Approved plan', rows: (r?.plan?.calendar ?? []).map((row) => [
+        `${row.date} · ${row.media}`, [row.post_type, row.topic, row.platforms?.length ? platformList(row.platforms) : null].filter(Boolean).join(' · '),
+      ] as [string, string]) },
+      { heading: 'Who asked', rows: rows([['Name', r?.requester_name], ['Email', doc.requested_by], ['Business', doc.business], ['Business ID', doc.client_id], ['Campaign ID', doc.job_id]]) },
+      { heading: 'Business profile', rows: rows(Object.entries(r?.profile ?? {}).map(([k, v]) => [PROFILE_LABELS[k] ?? k, v] as [string, Value])) },
+    ],
     button: { label: 'Open the production page', url },
     smallPrint: 'You get this email for every video request from a business with managed videos.',
   });
@@ -79,6 +107,8 @@ export function readyEmail(business: string, videos: number, url: string) {
 export async function startProduction(db: Collections, input: {
   jobId: string; account: { id: string; client_id: string; name: string }; brief: string;
   direction?: Record<string, string> | undefined; videos: number; platforms?: string[] | undefined; userId: string; now?: Date;
+  /** Everything else the customer asked for (images, dates, settings, references, plan) and the business profile. */
+  request?: Omit<ProductionRequest, 'requester_name' | 'requester_email'> | undefined;
 }) {
   const now = input.now ?? new Date();
   const user = await db.users.findOne({ _id: input.userId }).catch(() => null);
@@ -88,6 +118,7 @@ export async function startProduction(db: Collections, input: {
     videos: input.videos, platforms: input.platforms ?? [], requested_by: user?.email ?? null, status: 'in_production',
     stages: freshStages().map((s) => ({ id: s.id, progress: 0, started_at: null, done_at: null })), video_urls: [],
     created_at: now, due_at: new Date(now.getTime() + PRODUCTION_HOURS * 3_600_000), ready_at: null, updated_at: now,
+    request: input.request ? { ...input.request, requester_name: user?.name?.trim() || null, requester_email: user?.email ?? null } : null,
   };
   await db.productions.insertOne(doc);
   const mail = newRequestEmail(doc, `${primaryFrontendUrl()}/production?request=${doc.id}`);

@@ -30,6 +30,8 @@ export type EmailContent = {
   intro: string;
   card?: EmailCard;
   steps?: string[];
+  /** Tables of details (label and value), e.g. everything about a request, shown after the card. */
+  sections?: { heading: string; rows: [string, string][] }[];
   button: { label: string; url: string };
   smallPrint: string;
 };
@@ -51,11 +53,22 @@ function cardHtml(card: EmailCard) {
       <tr><td style="padding:24px 28px;">
         <p style="margin:0 0 6px;font-size:12px;font-weight:bold;letter-spacing:2px;color:${GREY};text-transform:uppercase;">${esc(card.label)}</p>
         ${card.title ? `<p style="margin:0 0 ${card.subtitle ? 4 : 18}px;font-size:20px;font-weight:bold;color:${INK};">${esc(card.title)}</p>` : '<div style="height:8px;line-height:8px;font-size:0;">&nbsp;</div>'}
-        ${card.subtitle ? `<p style="margin:0 0 18px;font-size:14px;color:${GREY};">${rich(card.subtitle)}</p>` : ''}
+        ${card.subtitle ? `<p style="margin:0 0 18px;font-size:14px;color:${GREY};white-space:pre-line;">${rich(card.subtitle)}</p>` : ''}
         ${ticks}${footer}
       </td></tr>
     </table>
   </td></tr>`;
+}
+
+function sectionsHtml(sections: NonNullable<EmailContent['sections']>) {
+  return sections.filter((x) => x.rows.length).map((x) => `
+  <tr><td style="padding:28px 40px 0;">
+    <h2 style="margin:0 0 10px;font-size:18px;color:${INK};font-family:${FONT};">${esc(x.heading)}</h2>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">${x.rows.map(([k, v]) => `
+      <tr><td valign="top" style="padding:7px 12px 7px 0;width:34%;border-top:1px solid ${LINE};font-size:13px;font-weight:bold;color:${GREY};">${esc(k)}</td>
+      <td valign="top" style="padding:7px 0;border-top:1px solid ${LINE};font-size:14px;line-height:1.5;color:${INK};white-space:pre-line;word-break:break-word;">${esc(v)}</td></tr>`).join('')}
+    </table>
+  </td></tr>`).join('');
 }
 
 function stepsHtml(steps: string[]) {
@@ -88,6 +101,7 @@ export function renderEmail(c: EmailContent): { subject: string; html: string; t
     <p style="margin:0;font-size:16px;line-height:1.6;color:${INK};">${rich(c.intro)}</p>
   </td></tr>
   ${c.card ? cardHtml(c.card) : ''}
+  ${c.sections?.length ? sectionsHtml(c.sections) : ''}
   ${c.steps?.length ? stepsHtml(c.steps) : ''}
   <tr><td style="padding:28px 40px 0;">
     <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="background:${VIOLET};border-radius:8px;">
@@ -108,6 +122,7 @@ export function renderEmail(c: EmailContent): { subject: string; html: string; t
     c.title, '', plain(c.intro),
     ...(c.card ? ['', c.card.title ? `${c.card.label}: ${c.card.title}` : `${c.card.label}:`, ...(c.card.subtitle ? [plain(c.card.subtitle)] : []), ...(c.card.ticks ?? []).map((t) => `- ${plain(t)}`),
       ...(c.card.footerLabel ? [`${c.card.footerLabel}: ${(c.card.footerLines ?? []).map(plain).join(', ')}`] : [])] : []),
+    ...(c.sections ?? []).filter((x) => x.rows.length).flatMap((x) => ['', `${x.heading}:`, ...x.rows.map(([k, v]) => `${k}: ${v}`)]),
     ...(c.steps?.length ? ['', 'What happens next:', ...c.steps.map((s, i) => `${i + 1}. ${plain(s)}`)] : []),
     '', `${c.button.label}: ${c.button.url}`, '', plain(c.smallPrint), '', 'Mavera AI · https://mavera.ai',
   ].join('\n');
