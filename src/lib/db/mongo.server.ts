@@ -39,7 +39,7 @@ export type SubAccountDoc = {
   content_alerts?: { month: string; levels: number[] };
   /** Answers to the first questions every plan is asked (onboarding), shared with Front Desk to set up the agent. */
   onboarding?: OnboardingAnswers;
-  /** Videos are made by our production team instead of the content service (switched on by an agency admin). */
+  /** Videos are made by our production team instead of the content service. On unless an agency admin sets false. */
   managed_videos?: boolean;
 };
 export type OnboardingAnswers = {
