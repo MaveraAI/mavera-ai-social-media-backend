@@ -6,7 +6,7 @@ import type { Collections } from '@/lib/db/mongo.server';
 import { withTransaction } from '@/lib/db/mongo.server';
 import { defaultPlan } from '@/lib/mavera/plans.server';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
-import { REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
+import { REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, rescheduleSchema, cancelScheduleSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
 import { monthKey } from '@/lib/mavera/tenant-shared';
 import { accountForClient, requireAgency, reserveVideos, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
 
@@ -242,6 +242,33 @@ export async function setPostVersion(ctx: AuthContext, input: unknown) {
     if (error instanceof Error && /\b404\b|not found/i.test(error.message)) throw new Error('That version is no longer available.');
     throw error;
   }
+}
+
+/** Move a scheduled post to a new time (sm/publish/reschedule updates the Social Planner post). */
+export async function reschedulePost(ctx: AuthContext, input: unknown) {
+  const data = validate(rescheduleSchema)(input);
+  const { result } = await jobForAccount(ctx.db, ctx.userId, data.job_id);
+  if (!result.posts.some((p) => p.post_id === data.post_id)) throw new Error('Post does not belong to this campaign');
+  if (new Date(data.schedule_at).getTime() < Date.now() + 2 * 60_000) throw new Error('Choose a time at least 5 minutes from now.');
+  return sm<PublishResult>('sm/publish/reschedule', { method: 'POST', body: { post_id: data.post_id, schedule_at: data.schedule_at, ...(data.platform ? { platform: data.platform } : {}) } });
+}
+
+/** Take a scheduled post off Social Planner (sm/publish/cancel deletes the Social Planner post). */
+export async function cancelScheduledPost(ctx: AuthContext, input: unknown) {
+  const data = validate(cancelScheduleSchema)(input);
+  const { result } = await jobForAccount(ctx.db, ctx.userId, data.job_id);
+  if (!result.posts.some((p) => p.post_id === data.post_id)) throw new Error('Post does not belong to this campaign');
+  return sm<PublishResult>('sm/publish/cancel', { method: 'POST', body: { post_id: data.post_id, ...(data.platform ? { platform: data.platform } : {}) } });
+}
+
+/**
+ * How each connected account's published posts performed (sm/insights): likes, comments and shares per post with
+ * its time, GHL's 7-day statistics, and a weekday x hour heat map. Used for each business's own best times to post.
+ */
+export async function insights(ctx: AuthContext, input: unknown) {
+  const data = validate(z.object({ client_id: clientIdSchema, days: z.number().int().min(7).max(365).optional() }))(input);
+  const account = await accountForClient(ctx.db, ctx.userId, data.client_id);
+  return sm<Record<string, unknown>>('sm/insights', { method: 'POST', body: { client_id: data.client_id, days: data.days ?? 90, timezone: account.timezone } });
 }
 
 export async function publishPosts(ctx: AuthContext, input: unknown) {

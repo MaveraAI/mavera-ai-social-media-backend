@@ -190,6 +190,19 @@ export const publishSchema = z.object({
   schedule_at: z.string().max(40).regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/, "Choose a valid date and time").optional(),
   platforms: z.array(z.enum(PUBLISH_PLATFORMS)).min(1).max(8).optional(),
 }).refine((d) => !!d.post_ids || !!d.job_id, "Choose posts or a job to publish");
+/** Move a post that is already scheduled in Social Planner (one platform, or all when none is given). */
+export const rescheduleSchema = z.object({
+  job_id: z.string().regex(/^[A-Za-z0-9_-]{3,100}$/),
+  post_id: z.string().regex(/^[A-Za-z0-9_-]{3,120}$/),
+  schedule_at: z.string().max(40).regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/, "Choose a valid date and time"),
+  platform: z.enum(PUBLISH_PLATFORMS).optional(),
+});
+/** Take a scheduled post off Social Planner (one platform, or all when none is given). It can be scheduled again later. */
+export const cancelScheduleSchema = z.object({
+  job_id: z.string().regex(/^[A-Za-z0-9_-]{3,100}$/),
+  post_id: z.string().regex(/^[A-Za-z0-9_-]{3,120}$/),
+  platform: z.enum(PUBLISH_PLATFORMS).optional(),
+});
 /** Post ids look like "<job_id>_p<NN>", so the campaign a post belongs to can be found from its id. */
 export const postIdSchema = z.string().regex(/^[A-Za-z0-9_-]{3,120}$/, "Invalid post");
 export const jobIdFromPostId = (postId: string) => postId.replace(/_p\d+$/, "");
@@ -204,7 +217,13 @@ export const reviseSchema = z.object({
 /** Switch a post back to an earlier version (the one publishing will use). */
 export const versionSchema = z.object({ post_id: postIdSchema, version_id: z.number({ error: "Choose a version" }).int().positive() });
 
-export type GhlPostRef = { platform: string; account_id: string; ghl_post_id: string };
+/** One send of a post to one social account in Social Planner (earlier sends of the same account are in `previous`). */
+export type GhlPostRef = {
+  platform: string; account_id: string; ghl_post_id: string;
+  account_name?: string | null; status?: string | null; scheduled_at?: string | null; published_at?: string | null;
+  post_url?: string | null; error?: string | null;
+  previous?: Omit<GhlPostRef, "previous">[] | null;
+};
 export type PublishResult = {
   ok: boolean; mode?: string; errors?: string[];
   posts?: { post_id: string; publish_status: string; publish_error: string | null; ghl_post_ids?: GhlPostRef[] }[];
@@ -400,7 +419,7 @@ export function friendlyEditError(error?: string | null): string | null {
 /** Where one post stands on one social account in Social Planner. */
 export type PublishPlatform = {
   platform: string; account_name?: string | null;
-  status: "draft" | "scheduled" | "published" | "partial" | "failed" | "deleted" | string;
+  status: "draft" | "scheduled" | "published" | "partial" | "failed" | "deleted" | "cancelled" | string;
   ghl_status?: string | null; scheduled_at?: string | null; published_at?: string | null;
   error?: string | null; post_url?: string | null; checked_at?: string | null;
 };
@@ -410,7 +429,7 @@ export type Post = {
   media?: { kind: "image" | "video" | "thumbnail"; url: string; mime_type?: string; seconds?: number }[]; error?: string | null;
   stage?: string | null;
   /** Kept up to date from Social Planner every 15 minutes (or straight away with sm/publish/sync). */
-  publish_status?: "scheduled" | "draft" | "partial" | "failed" | "published" | "deleted" | null; publish_error?: string | null;
+  publish_status?: "scheduled" | "draft" | "partial" | "failed" | "published" | "deleted" | "cancelled" | null; publish_error?: string | null;
   /** One entry per social account the post was sent to. */
   publish_platforms?: PublishPlatform[] | null;
   /** The kind of post, e.g. educational or offer (see POST_TYPES). */

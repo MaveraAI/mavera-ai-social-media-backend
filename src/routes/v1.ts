@@ -66,6 +66,11 @@ v1.post('/brands/:clientId/references',
   async (c) => c.json(await content.uploadReference(c.var.auth, c.req.param('clientId'), await readJson(c))));
 v1.post('/publish', async (c) => c.json(await content.publishPosts(c.var.auth, await readJson(c))));
 // { job_id } -> refresh the campaign's posts from Social Planner now
+// { job_id, post_id, schedule_at, platform? } -> move a scheduled post; { job_id, post_id, platform? } -> cancel it
+v1.post('/publish/reschedule', async (c) => c.json(await content.reschedulePost(c.var.auth, await readJson(c))));
+v1.post('/publish/cancel', async (c) => c.json(await content.cancelScheduledPost(c.var.auth, await readJson(c))));
+// { client_id, days? } -> how each connected account's posts performed, for the best times to post
+v1.post('/insights', async (c) => c.json(await content.insights(c.var.auth, await readJson(c))));
 v1.post('/publish/sync', async (c) => c.json(await content.syncPublishStatus(c.var.auth, await readJson(c))));
 
 // ---------- Editing posts ----------
