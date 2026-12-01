@@ -6,6 +6,7 @@ import type { Collections } from '@/lib/db/mongo.server';
 import { withTransaction } from '@/lib/db/mongo.server';
 import { defaultPlan } from '@/lib/mavera/plans.server';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
+import { missingQuestions } from './director-questions';
 import { BRAND_LIMITS, directorRequestSchema, type DirectorQuestion, REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, rescheduleSchema, cancelScheduleSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
 import { hasProduct, monthKey, type SubAccount } from '@/lib/mavera/tenant-shared';
 import { maybeSendContentAlert } from '@/services/content-alerts';
@@ -194,30 +195,7 @@ export async function readWebsite(ctx: AuthContext, input: unknown): Promise<{ p
 
 // ---------- The AI director: questions only about what the idea is missing ----------
 
-/** The details a video needs, in order of importance, how to spot them in a brief, and what to ask when they're missing. */
-const DIRECTOR_ASPECTS: Array<{ question: DirectorQuestion; covered: RegExp }> = [
-  {
-    question: { id: 'hook', question: 'How should we stop the scroll?', options: ['A slow-motion close-up', 'Bold words on screen', 'A real reaction', 'Start with the result'] },
-    covered: /\b(open(s|ing)? (with|on)|start(s|ing)? (with|on)|begin(s|ning)? (with|on)|first (shot|scene|second)|hook|opening shot)\b/i,
-  },
-  {
-    question: { id: 'look', question: 'What should it feel like?', options: ['Warm and inviting', 'Bright and energetic', 'Moody and cinematic', 'Clean and premium'] },
-    covered: /\b(cosy|cozy|warm|cinematic|moody|bright|energetic|calm|premium|luxur\w*|minimal\w*|vibrant|playful|fun|elegant|rustic|vintage|retro|modern|dramatic|soft|bold|aesthetic|vibe|mood|style|look and feel|colou?rs?|tone)\b/i,
-  },
-  {
-    question: { id: 'finish', question: 'How should it end?', options: ['Your logo', 'A clear call to action', 'The offer on screen'] },
-    covered: /\b(end(s|ing)? (with|on)|call to action|cta|visit|book(ing)?|order|buy|shop now|sign up|apply|call us|ring us|dm us|message us|link in bio|website|come in|come (and|&) (see|try|visit)|logo)\b/i,
-  },
-  {
-    question: { id: 'people', question: "Who's on screen?", options: ['Your team at work', 'Happy customers', 'The product on its own', 'Hands only, close up'] },
-    covered: /\b(people|person|team|staff|customer(s)?|client(s)?|barista|chef|stylist|owner|presenter|model|me|myself|our (team|staff)|kids|family|hands|product (only|shots?)|no people)\b/i,
-  },
-];
-
-/** What a brief leaves out, as the questions to ask: up to 3, most important first; none when it covers everything. */
-export function missingQuestions(brief: string): DirectorQuestion[] {
-  return DIRECTOR_ASPECTS.filter((a) => !a.covered.test(brief)).map((a) => a.question).slice(0, 3);
-}
+export { missingQuestions };
 
 /**
  * Keeps only well-formed questions from the content service: up to 3, each with 2-5 short options. An empty list is a
@@ -252,7 +230,11 @@ export async function directorQuestions(ctx: AuthContext, input: unknown): Promi
   } catch (error) {
     console.warn('[director] Using our own check of the brief', error instanceof Error ? error.message : error);
   }
-  return { questions: missingQuestions(data.brief), source: 'built_in' };
+  // The business profile says what kind of business it is when the idea doesn't (for answers that fit it).
+  const profile = await sm<{ brands?: Brand[] }>(`sm/brands?client_id=${encodeURIComponent(data.client_id)}`, { timeoutMs: 8_000 })
+    .then((r) => { const b = r.brands?.find((x) => x.client_id === data.client_id); return [b?.name, b?.description].filter(Boolean).join(' '); })
+    .catch(() => '');
+  return { questions: missingQuestions(data.brief, profile), source: 'built_in' };
 }
 
 /**
