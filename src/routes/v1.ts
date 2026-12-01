@@ -26,6 +26,8 @@ v1.put('/accounts/:accountId/assistant-name', async (c) =>
   c.json(await tenant.setAssistantName(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId') })));
 // The platform switcher: a short-lived sign-in link into Front Desk for this business.
 v1.post('/accounts/:accountId/front-desk-link', async (c) => c.json(await platform.frontDeskLink(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId') })));
+// Upgrading: Stripe's customer portal (or the pricing page) for "Manage plan & billing" and the Upgrade buttons.
+v1.get('/billing', async (c) => c.json(await platform.billingLinks(c.var.auth)));
 v1.get('/accounts/:accountId/front-desk-usage', async (c) => c.json(await platform.frontDeskUsage(c.var.auth, { account_id: c.req.param('accountId') })));
 v1.get('/accounts/:accountId/people', async (c) => c.json(await tenant.accountPeople(c.var.auth, { account_id: c.req.param('accountId') })));
 v1.post('/accounts/:accountId/members/:userId', async (c) =>

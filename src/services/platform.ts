@@ -116,3 +116,45 @@ export async function usageReportForBilling(db: AuthContext['db'], month: string
     }),
   };
 }
+
+// ---------- Upgrading and managing the plan ----------
+
+export const PRICING_URL = 'https://mavera.ai/pricing';
+
+/**
+ * Where "Manage plan & billing" and the Upgrade buttons go: Stripe's customer portal (STRIPE_PORTAL_URL, its no-code
+ * login link, with the person's email filled in), where they upgrade, downgrade, cancel or change their card.
+ * Without it, the pricing page.
+ */
+export async function billingLinks(ctx: AuthContext, env: Record<string, string | undefined> = process.env) {
+  const portal = env['STRIPE_PORTAL_URL']?.trim();
+  let manage: string | null = null;
+  if (portal && /^https:\/\/\S+$/i.test(portal)) {
+    const url = new URL(portal);
+    if (ctx.user.email) url.searchParams.set('prefilled_email', ctx.user.email);
+    manage = url.toString();
+  }
+  return { manage_url: manage, pricing_url: PRICING_URL };
+}
+
+/**
+ * Tells Front Desk about a plan change at once (upgrade, downgrade, cancellation), so its allowance and the Socials
+ * switch are right without waiting for the next sign-in from the platform. Never fails the plan change itself.
+ */
+export async function syncPlanToFrontDesk(change: { account_id: string; plan: string; products: string[]; monthly_voice_minutes: number }, env: Record<string, string | undefined> = process.env) {
+  const secret = env['FRONTDESK_SSO_SECRET'];
+  if (!secret || secret.length < 32) return false;
+  try {
+    const res = await fetch(`${frontDeskApiUrl(env)}/internal/plan`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ account: change.account_id, plan: change.plan, products: change.products, voice_minutes: change.monthly_voice_minutes }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) console.warn('[platform] Front Desk plan sync failed', { status: res.status, accountId: change.account_id });
+    return res.ok;
+  } catch (error) {
+    console.warn('[platform] Front Desk plan sync failed', { accountId: change.account_id, message: error instanceof Error ? error.message : error });
+    return false;
+  }
+}

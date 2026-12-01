@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { jwtVerify } from 'jose';
 import type { AuthContext } from '@/http';
 import type { Collections } from '@/lib/db/mongo.server';
-import { FRONT_DESK_AUDIENCE, PLATFORM_ISSUER, frontDeskLink, frontDeskUsage, usageReportForBilling } from './platform';
+import { FRONT_DESK_AUDIENCE, PLATFORM_ISSUER, billingLinks, frontDeskLink, frontDeskUsage, syncPlanToFrontDesk, usageReportForBilling } from './platform';
 
 type Doc = Record<string, any>;
 const matches = (doc: Doc, filter: Doc) => Object.entries(filter).every(([k, v]) => (v === null ? doc[k] == null : doc[k] === v));
@@ -86,6 +86,30 @@ describe('Front Desk voice minutes', () => {
       const r = await usageReportForBilling(ctx().db, '2026-12', env);
       expect(r.accounts[0]).toMatchObject({ account_id: ACC, client_id: 'bloom', business: 'Bloom Cafe', stripe_customer_id: 'cus_B1', extra_minutes: 20, extra_pence: 500 });
       await expect(usageReportForBilling(ctx().db, 'December', env)).rejects.toThrow('month must look like');
+    } finally { globalThis.fetch = realFetch; }
+  });
+});
+
+describe('upgrading the plan', () => {
+  it("opens Stripe's customer portal with the person's email filled in, or the pricing page until it's set up", async () => {
+    expect(await billingLinks(ctx(), { STRIPE_PORTAL_URL: 'https://billing.stripe.com/p/login/test_123' })).toEqual({
+      manage_url: 'https://billing.stripe.com/p/login/test_123?prefilled_email=sara%40example.com', pricing_url: 'https://mavera.ai/pricing',
+    });
+    expect(await billingLinks(ctx(), {})).toEqual({ manage_url: null, pricing_url: 'https://mavera.ai/pricing' });
+  });
+
+  it('tells Front Desk about a plan change at once, and never fails the change when Front Desk is down', async () => {
+    const realFetch = globalThis.fetch;
+    const sent: Array<{ url: string; body: unknown; auth: string | null }> = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      sent.push({ url, body: JSON.parse(String(init?.body)), auth: new Headers(init?.headers).get('authorization') });
+      return new Response('{}');
+    }) as typeof fetch;
+    try {
+      expect(await syncPlanToFrontDesk({ account_id: ACC, plan: 'growth_team', products: ['socials', 'front_desk', 'chat'], monthly_voice_minutes: 300 }, env)).toBe(true);
+      expect(sent[0]).toEqual({ url: 'https://voice-studio-api.solomonogbole.workers.dev/internal/plan', auth: `Bearer ${secret}`, body: { account: ACC, plan: 'growth_team', products: ['socials', 'front_desk', 'chat'], voice_minutes: 300 } });
+      globalThis.fetch = (async () => { throw new Error('down'); }) as typeof fetch;
+      expect(await syncPlanToFrontDesk({ account_id: ACC, plan: 'solo', products: ['front_desk'], monthly_voice_minutes: 30 }, env)).toBe(false);
     } finally { globalThis.fetch = realFetch; }
   });
 });

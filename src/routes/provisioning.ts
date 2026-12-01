@@ -8,7 +8,7 @@ import { Hono } from 'hono';
 import { hashPassword } from 'better-auth/crypto';
 import * as p from '@/lib/api/provisioning.server';
 import { parseSubscriptionUpdate, updateSubscription } from '@/lib/api/subscriptions.server';
-import { usageReportForBilling } from '@/services/platform';
+import { syncPlanToFrontDesk, usageReportForBilling } from '@/services/platform';
 import { sendPasswordSetupEmail } from '@/lib/auth.server';
 import { collections, isDatabaseUnavailable, withTransaction } from '@/lib/db/mongo.server';
 import { defaultPlan, planFor } from '@/lib/mavera/plans.server';
@@ -98,6 +98,8 @@ export async function handleSubscriptionUpdate(request: Request): Promise<Respon
     const result = await updateSubscription(db, input);
     const data = result.body.data;
     console.info('[subscriptions] Plan change', { accountId: data.account_id, plan: data.plan, status: data.status, applied: data.applied });
+    // Front Desk gets the new plan and minutes straight away (a cancelled plan includes no minutes).
+    if (data.applied) await syncPlanToFrontDesk({ account_id: data.account_id, plan: data.plan, products: data.products, monthly_voice_minutes: data.monthly_voice_minutes });
     return json(result.status, result.body);
   } catch (error) {
     return failure(error, 'subscriptions', email);
