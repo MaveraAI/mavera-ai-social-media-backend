@@ -217,7 +217,13 @@ export const reviseSchema = z.object({
 /** Switch a post back to an earlier version (the one publishing will use). */
 export const versionSchema = z.object({ post_id: postIdSchema, version_id: z.number({ error: "Choose a version" }).int().positive() });
 
-export type GhlPostRef = { platform: string; account_id: string; ghl_post_id: string };
+/** One send of a post to one social account in Social Planner (earlier sends of the same account are in `previous`). */
+export type GhlPostRef = {
+  platform: string; account_id: string; ghl_post_id: string;
+  account_name?: string | null; status?: string | null; scheduled_at?: string | null; published_at?: string | null;
+  post_url?: string | null; error?: string | null;
+  previous?: Omit<GhlPostRef, "previous">[] | null;
+};
 export type PublishResult = {
   ok: boolean; mode?: string; errors?: string[];
   posts?: { post_id: string; publish_status: string; publish_error: string | null; ghl_post_ids?: GhlPostRef[] }[];
