@@ -34,6 +34,8 @@ export type SubAccountDoc = {
   subscription_status?: SubscriptionStatus;
   /** When the last subscription change happened (Stripe's event time when given), so older events are ignored. */
   subscription_updated_at?: Date;
+  /** Content allowance emails sent this month (80 and 100). */
+  content_alerts?: { month: string; levels: number[] };
   /** Answers to the first questions every plan is asked (onboarding), shared with Front Desk to set up the agent. */
   onboarding?: OnboardingAnswers;
 };

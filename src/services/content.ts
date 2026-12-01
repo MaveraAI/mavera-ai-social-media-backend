@@ -8,6 +8,7 @@ import { defaultPlan } from '@/lib/mavera/plans.server';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
 import { BRAND_LIMITS, REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, rescheduleSchema, cancelScheduleSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
 import { hasProduct, monthKey, type SubAccount } from '@/lib/mavera/tenant-shared';
+import { maybeSendContentAlert } from '@/services/content-alerts';
 import { accountForClient, requireAgency, reserveVideos, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
 
 const defaultVideoLimit = () => defaultPlan().monthly_video_limit;
@@ -156,6 +157,7 @@ export async function createJob(ctx: AuthContext, input: unknown) {
       db.reservations.updateOne({ id: reservation }, { $set: { job_id: result.job_id, state: 'accepted' } }).then(() => true, () => false),
     ]);
     if (tracked.includes(false)) throw new Error('Generation accepted but usage tracking needs administrator attention');
+    await maybeSendContentAlert(db, account.id);
     return result;
   } catch (e) {
     // Uncertain acceptance keeps the reservation counted, so a retry cannot double spend.
@@ -255,7 +257,10 @@ export async function revisePost(ctx: AuthContext, input: unknown) {
     const response = await sm<{ ok: boolean; post_id: string; mode: string; status: string }>('sm/post/revise', {
       method: 'POST', body: { post_id: data.post_id, mode: data.mode, ...(data.instruction ? { instruction: data.instruction } : {}) },
     });
-    if (reservation) await ctx.db.reservations.updateOne({ id: reservation }, { $set: { ...tag, state: 'done' } });
+    if (reservation) {
+      await ctx.db.reservations.updateOne({ id: reservation }, { $set: { ...tag, state: 'done' } });
+      await maybeSendContentAlert(ctx.db, account.id);
+    }
     return response;
   } catch (error) {
     if (reservation) {
