@@ -45,7 +45,7 @@ describe('switching to Front Desk', () => {
   });
 
   it('sends people to the Front Desk sign-in page until the shared secret is set up', async () => {
-    expect(await frontDeskLink(ctx(), { account_id: ACC }, {})).toEqual({ url: 'https://frontdesk.mavera.ai/login', signed_in: false });
+    expect(await frontDeskLink(ctx(), { account_id: ACC }, {})).toEqual({ url: 'https://frontdesk.mavera.ai/login?sso=off', signed_in: false });
   });
 
   it('refuses businesses whose plan has no Front Desk, and businesses the person cannot see', async () => {

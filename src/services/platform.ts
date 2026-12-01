@@ -27,7 +27,8 @@ export async function frontDeskLink(ctx: AuthContext, input: unknown, env: Recor
   if (!hasProduct(account, 'front_desk')) throw new Error('Your plan does not include Front Desk. Upgrade on mavera.ai/pricing to add it.');
   const base = frontDeskUrl(env);
   const secret = env['FRONTDESK_SSO_SECRET'];
-  if (!secret || secret.length < 32) return { url: `${base}/login`, signed_in: false };
+  // ?sso=off tells Front Desk's sign-in page not to send the person straight back here (no loop).
+  if (!secret || secret.length < 32) return { url: `${base}/login?sso=off`, signed_in: false };
 
   const [user, membership, agencyAdmin] = await Promise.all([
     ctx.db.users.findOne({ _id: ctx.userId }, { projection: { name: 1, email: 1 } }),
