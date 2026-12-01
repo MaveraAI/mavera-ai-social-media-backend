@@ -6,7 +6,7 @@ import type { Collections } from '@/lib/db/mongo.server';
 import { withTransaction } from '@/lib/db/mongo.server';
 import { defaultPlan } from '@/lib/mavera/plans.server';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
-import { REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, rescheduleSchema, cancelScheduleSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
+import { BRAND_LIMITS, REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, rescheduleSchema, cancelScheduleSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
 import { monthKey } from '@/lib/mavera/tenant-shared';
 import { accountForClient, requireAgency, reserveVideos, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
 
@@ -150,6 +150,32 @@ export async function createJob(ctx: AuthContext, input: unknown) {
     await db.reservations.updateOne({ id: reservation, state: 'reserved' }, { $set: { state: 'uncertain' } });
     throw e;
   }
+}
+
+/** The business profile fields the website reader may suggest (never the name, ID or social accounts). */
+const WEBSITE_FIELDS = ['description', 'audience', 'tone', 'colours', 'rules', 'language', 'logo_url'] as const;
+export type WebsiteProfile = Partial<Record<(typeof WEBSITE_FIELDS)[number], string>>;
+const websiteSchema = z.object({
+  client_id: clientIdSchema,
+  website: z.string().trim().max(BRAND_LIMITS.website).regex(/^https?:\/\/[^\s/$.?#][^\s]*$/i, 'Enter a website address, e.g. https://example.com'),
+});
+
+/**
+ * Read the business's website (sm/brand-from-website) and suggest its profile: what it does, who it is for, how it
+ * sounds, colours, logo. Nothing is saved here; the app fills in the empty profile fields and saves them as usual.
+ */
+export async function readWebsite(ctx: AuthContext, input: unknown): Promise<{ profile: WebsiteProfile }> {
+  const data = validate(websiteSchema)(input);
+  await accountForClient(ctx.db, ctx.userId, data.client_id, true);
+  const result = await sm<{ profile?: Record<string, unknown> }>('sm/brand-from-website', { method: 'POST', body: data });
+  const profile: WebsiteProfile = {};
+  for (const field of WEBSITE_FIELDS) {
+    const value = result.profile?.[field];
+    if (typeof value !== 'string' || !value.trim()) continue;
+    if (field === 'logo_url' && !/^https:\/\/\S+$/i.test(value.trim())) continue;
+    profile[field] = value.trim().slice(0, BRAND_LIMITS[field]);
+  }
+  return { profile };
 }
 
 /**

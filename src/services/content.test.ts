@@ -6,7 +6,7 @@ import type { Collections } from '@/lib/db/mongo.server';
 const { sm } = vi.hoisted(() => ({ sm: vi.fn() }));
 vi.mock('@/lib/mavera/sm-api.server', () => ({ smRequest: sm }));
 vi.mock('@/lib/db/mongo.server', () => ({ withTransaction: <T>(fn: (s: never) => Promise<T>) => fn(undefined as never) }));
-const { revisePost, setPostVersion, uploadReference, createJob, referenceBelongsTo, getJob, planContent, syncPublishStatus, reschedulePost, cancelScheduledPost, insights } = await import('./content');
+const { revisePost, setPostVersion, uploadReference, createJob, referenceBelongsTo, getJob, planContent, syncPublishStatus, reschedulePost, cancelScheduledPost, insights, readWebsite } = await import('./content');
 
 type Doc = Record<string, any>;
 const matches = (doc: Doc, filter: Doc): boolean => Object.entries(filter).every(([k, v]) =>
@@ -193,6 +193,33 @@ describe('onboarding plans and publish status', () => {
     expect(sm).toHaveBeenCalledWith('sm/insights', { method: 'POST', body: { client_id: 'acme', days: 90, timezone: 'Europe/London' } });
     sm.mockClear();
     await expect(insights(ctx('someone-else'), { client_id: 'acme' })).rejects.toThrow();
+    expect(sm).not.toHaveBeenCalled();
+  });
+});
+
+describe('reading a business website', () => {
+  beforeEach(() => sm.mockReset());
+  const admin = () => { const c = ctx(); c.db.subAccountMemberships.rows[0]!['role'] = 'admin'; return c; };
+
+  it('asks the content service to read the website and keeps only profile fields', async () => {
+    sm.mockResolvedValue({ profile: {
+      description: '  An independent cafe in Leeds. ', audience: 'Local families', tone: 'Warm', colours: 'Green, cream',
+      logo_url: 'https://acme.example/logo.png', name: 'Something else', client_id: 'other', ghl_token: 'secret', rules: '',
+    } });
+    const r = await readWebsite(admin(), { client_id: 'acme', website: 'https://acme.example' });
+    expect(sm).toHaveBeenCalledWith('sm/brand-from-website', { method: 'POST', body: { client_id: 'acme', website: 'https://acme.example' } });
+    expect(r.profile).toEqual({ description: 'An independent cafe in Leeds.', audience: 'Local families', tone: 'Warm', colours: 'Green, cream', logo_url: 'https://acme.example/logo.png' });
+  });
+
+  it('drops a logo that is not a public https link and cuts long text to the profile limits', async () => {
+    sm.mockResolvedValue({ profile: { description: 'x'.repeat(5000), logo_url: 'javascript:alert(1)' } });
+    const r = await readWebsite(admin(), { client_id: 'acme', website: 'https://acme.example' });
+    expect(r.profile).toEqual({ description: 'x'.repeat(1000) });
+  });
+
+  it('needs a web address and a business admin', async () => {
+    await expect(readWebsite(admin(), { client_id: 'acme', website: 'acme' })).rejects.toThrow('Enter a website address');
+    await expect(readWebsite(ctx(), { client_id: 'acme', website: 'https://acme.example' })).rejects.toThrow();
     expect(sm).not.toHaveBeenCalled();
   });
 });
