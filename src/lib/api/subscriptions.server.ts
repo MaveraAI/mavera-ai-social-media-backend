@@ -11,12 +11,14 @@ export const subscriptionUpdateSchema = z.object({
   stripe_customer_id: stripeCustomerId.optional(),
   email: z.string({ error: 'email must be text' }).trim().toLowerCase().email('email must be a valid email address').max(254, 'email is too long').optional(),
   client_id: clientIdSchema.optional(),
+  /** The business: our account ID (the client_reference_id our payment links send) or its client_id. */
+  business_id: z.string({ error: 'business_id must be text' }).trim().min(2).max(100).optional(),
   /** The plan they have now; omit it to keep the current plan (e.g. a failed payment). */
   plan: z.enum(PLAN_IDS, { error: `plan must be one of: ${PLAN_IDS.join(', ')}` }).optional(),
   status: z.enum(['active', 'past_due', 'cancelled'], { error: 'status must be active, past_due or cancelled' }),
   /** When Stripe created the event (ISO 8601). An event older than the last change applied is ignored. */
   event_time: z.string({ error: 'event_time must be text' }).datetime({ offset: true, error: 'event_time must be an ISO 8601 date and time, e.g. 2026-12-01T10:00:00Z' }).optional(),
-}).refine((d) => !!d.stripe_customer_id || !!d.email, { message: 'Send stripe_customer_id or email to say whose plan changed' });
+}).refine((d) => !!d.stripe_customer_id || !!d.email || !!d.business_id, { message: 'Send stripe_customer_id, business_id or email to say whose plan changed' });
 export type SubscriptionUpdate = z.infer<typeof subscriptionUpdateSchema>;
 
 export function parseSubscriptionUpdate(body: unknown): SubscriptionUpdate {
@@ -30,7 +32,13 @@ async function findAccount(db: Collections, input: SubscriptionUpdate): Promise<
   if (input.stripe_customer_id) {
     const byCustomer = await db.subAccounts.findOne({ stripe_customer_id: input.stripe_customer_id });
     if (byCustomer) return byCustomer;
-    if (!input.email) throw new ApiError(404, 'No account found for this Stripe customer');
+    if (!input.email && !input.business_id) throw new ApiError(404, 'No account found for this Stripe customer');
+  }
+  // The business it was bought for (a payment from someone who signed up on our platform): links the new Stripe customer.
+  if (input.business_id) {
+    const byId = await db.subAccounts.findOne({ $or: [{ id: input.business_id }, { client_id: input.business_id }] });
+    if (byId) return byId;
+    if (!input.email) throw new ApiError(404, 'No business found for this business_id');
   }
   const user = await db.users.findOne({ email: input.email! });
   if (!user) throw new ApiError(404, 'No account found for this email');

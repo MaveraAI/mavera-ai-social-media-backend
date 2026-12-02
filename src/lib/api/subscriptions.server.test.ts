@@ -5,7 +5,7 @@ import { ApiError } from './provisioning.server';
 import { parseSubscriptionUpdate, updateSubscription } from './subscriptions.server';
 
 type Doc = Record<string, any>;
-const matches = (doc: Doc, filter: Doc) => Object.entries(filter).every(([k, v]) => doc[k] === v);
+const matches = (doc: Doc, filter: Doc): boolean => Object.entries(filter).every(([k, v]) => k === '$or' ? (v as Doc[]).some((f) => matches(doc, f)) : doc[k] === v);
 function collection(rows: Doc[] = []) {
   return {
     rows,
@@ -47,6 +47,18 @@ describe('plan changes from Stripe', () => {
     const r = await update(d, { stripe_customer_id: 'cus_A1', plan: 'compact', status: 'active' });
     expect(r.body.data).toMatchObject({ account_id: 'a1', applied: true, plan: 'compact', status: 'active', products: ['socials', 'front_desk', 'chat'], monthly_voice_minutes: 1000, monthly_outreach_people: 4000 });
     expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'compact', monthly_video_limit: 20, monthly_image_limit: 60, monthly_voice_minutes: 1000, phone_numbers: 1, monthly_outreach_people: 4000 });
+  });
+
+  it('links the new Stripe customer to the business it was bought for (business_id = account ID or client_id)', async () => {
+    const d = db();
+    const r = await update(d, { business_id: 'a2', email: 'agency@example.com', stripe_customer_id: 'cus_NEW', plan: 'growth_team', status: 'active' });
+    expect(r.body.data).toMatchObject({ account_id: 'a2', plan: 'growth_team' });
+    expect(d.subAccounts.rows[1]).toMatchObject({ stripe_customer_id: 'cus_NEW', plan: 'growth_team' });
+    await update(d, { business_id: 'cafe', stripe_customer_id: 'cus_CAFE', plan: 'socials', status: 'active' });
+    expect(d.subAccounts.rows[2]).toMatchObject({ stripe_customer_id: 'cus_CAFE' });
+    // Later events find it by the Stripe customer alone.
+    expect((await update(d, { stripe_customer_id: 'cus_NEW', plan: 'compact_starter', status: 'active' }, new Date('2026-12-03T10:00:00Z'))).body.data).toMatchObject({ account_id: 'a2', plan: 'compact_starter' });
+    await expect(update(d, { business_id: 'nope', plan: 'socials', status: 'active' })).rejects.toThrow('No business found for this business_id');
   });
 
   it("accepts Compact's two options and an event time with milliseconds, as Usman's Stripe flow sends them", async () => {
