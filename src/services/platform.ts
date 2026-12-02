@@ -8,6 +8,7 @@ import { validate } from '@/lib/mavera/sm-shared';
 import { hasProduct } from '@/lib/mavera/tenant-shared';
 import { accountById, isAgencyAdmin } from '@/lib/mavera/tenant.server';
 import { smRequest } from '@/lib/mavera/sm-api.server';
+import { primaryFrontendUrl } from '@/config';
 
 export const FRONT_DESK_AUDIENCE = 'mavera-front-desk';
 export const PLATFORM_ISSUER = 'mavera-ai';
@@ -173,4 +174,56 @@ export async function syncPlanToFrontDesk(change: { account_id: string; plan: st
     console.warn('[platform] Front Desk plan sync failed', { accountId: change.account_id, message: error instanceof Error ? error.message : error });
     return false;
   }
+}
+
+// ---------- Changing plan and managing billing (Stripe's customer portal, opened by n8n) ----------
+
+/** Plans a customer can switch to in Stripe's portal (n8n's plan names). */
+export const PORTAL_PLANS = ['socials', 'solo', 'solo_socials', 'growth_team', 'compact_starter', 'compact_professional'] as const;
+const billingSessionSchema = z.object({ account_id: z.string().uuid(), plan: z.enum(PORTAL_PLANS).optional() });
+
+/** Where to buy a plan when there's no subscription to change: STRIPE_PAYMENT_LINKS = {"growth_team":"https://buy.stripe.com/…",…}. */
+export function paymentLink(plan: string | undefined, env: Record<string, string | undefined> = process.env) {
+  try {
+    const links = JSON.parse(env['STRIPE_PAYMENT_LINKS'] || '{}') as Record<string, unknown>;
+    const url = plan ? links[plan] : undefined;
+    return typeof url === 'string' && /^https:\/\/\S+$/i.test(url) ? url : null;
+  } catch { return null; }
+}
+
+export type BillingSession = { url: string; mode: 'change_plan' | 'manage' | 'payment_link'; already_on_plan?: boolean };
+
+/**
+ * Opens Stripe's customer portal for the business (n8n billing/session): with a plan, straight to confirming the
+ * change; without one, the normal portal (cards, invoices, cancel). No subscription yet: the plan's payment link.
+ * Business admins only.
+ */
+export async function billingSession(ctx: AuthContext, input: unknown, env: Record<string, string | undefined> = process.env): Promise<BillingSession> {
+  const data = validate(billingSessionSchema)(input);
+  await accountById(ctx.db, ctx.userId, data.account_id, true);
+  const doc = await ctx.db.subAccounts.findOne({ id: data.account_id });
+  const buy = (): BillingSession => {
+    const url = paymentLink(data.plan, env);
+    if (!url) throw new Error(data.plan ? "There's no active subscription to change yet. Contact us and we'll set up this plan for you." : "There's no active subscription yet, so there's no billing to manage.");
+    const link = new URL(url);
+    if (ctx.user.email) link.searchParams.set('prefilled_email', ctx.user.email);
+    link.searchParams.set('client_reference_id', data.account_id);
+    return { url: link.toString(), mode: 'payment_link' };
+  };
+  if (!doc?.stripe_customer_id) return buy();
+  const secret = env['SM_API_SECRET'];
+  if (!secret) throw new Error('Billing is not configured');
+  const res = await fetch('https://mavera.app.n8n.cloud/webhook/billing/session', {
+    method: 'POST',
+    headers: { 'x-sm-secret': secret, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stripe_customer_id: doc.stripe_customer_id, ...(data.plan ? { plan: data.plan } : {}), return_url: `${primaryFrontendUrl()}/billing` }),
+    signal: AbortSignal.timeout(20_000),
+  }).catch(() => { throw new Error('Could not open billing. Please try again.'); });
+  const body = await res.json().catch(() => ({})) as { ok?: boolean; url?: string; mode?: string; already_on_plan?: boolean; code?: string };
+  if (res.status === 409 && body.code === 'no_active_subscription') return buy();
+  if (!res.ok || body.ok === false || !body.url || !/^https:\/\/\S+$/i.test(body.url)) {
+    console.error('[billing] Could not open the billing portal', { status: res.status, code: body.code, accountId: data.account_id });
+    throw new Error('Could not open billing. Please try again.');
+  }
+  return { url: body.url, mode: body.mode === 'change_plan' ? 'change_plan' : 'manage', ...(body.already_on_plan ? { already_on_plan: true } : {}) };
 }

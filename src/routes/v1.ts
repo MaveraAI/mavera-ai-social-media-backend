@@ -29,6 +29,8 @@ v1.put('/accounts/:accountId/assistant-name', async (c) =>
 v1.post('/accounts/:accountId/front-desk-link', async (c) => c.json(await platform.frontDeskLink(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId') })));
 // Upgrading: Stripe's customer portal (or the pricing page) for "Manage plan & billing" and the Upgrade buttons.
 v1.get('/billing', async (c) => c.json(await platform.billingLinks(c.var.auth)));
+// { plan? } -> { url, mode }: Stripe's portal to change plan (or manage billing), or the plan's payment link with no subscription yet
+v1.post('/accounts/:accountId/billing-session', async (c) => c.json(await platform.billingSession(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId') })));
 v1.get('/accounts/:accountId/front-desk-usage', async (c) => c.json(await platform.frontDeskUsage(c.var.auth, { account_id: c.req.param('accountId') })));
 // { on } -> agency admins: videos for this business are made by our production team
 v1.put('/accounts/:accountId/managed-videos', async (c) => c.json(await production.setManagedVideos(c.var.auth, c.req.param('accountId'), await readJson(c))));
