@@ -23,7 +23,7 @@ function croninWelcome(url: string, info: WelcomeInfo, email: string): Mail {
   const img = `${assets()}/welcome-cronin`;
   const name = (info.brandName || 'Cronin').trim();
   const href = esc(url);
-  // The access link works for 1 hour; this opens "Forgot your password?" with their email filled in.
+  // The access link works for 7 days; this opens "Forgot your password?" with their email filled in.
   const forgotLink = `${appUrl()}/auth?forgot=1&email=${encodeURIComponent(email)}`;
   const videos = [
     { n: 'Video 01', title: 'Invest with Nuha', thumb: 'thumb1.png', prompt: "Create a premium animated video introducing Nuha as a trusted property investment adviser in Abu Dhabi. Showcase Modon's Hudayriyat Island, luxury properties and exceptional lifestyles through cinematic storytelling, elegant animation and a warm, engaging female voice." },
