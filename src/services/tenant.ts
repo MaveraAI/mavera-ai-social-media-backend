@@ -65,7 +65,7 @@ export async function setVideoLimit(ctx: AuthContext, input: unknown) {
   return { ok: true };
 }
 
-/** Name the business's AI Social Growth Manager (business admins). An empty name goes back to the default. */
+/** Name the business's AI Social Media Growth Manager (business admins). An empty name goes back to the default. */
 export async function setAssistantName(ctx: AuthContext, input: unknown) {
   const data = validate(z.object({ account_id: id, name: z.string().trim().max(ASSISTANT_NAME_MAX, `Keep the name to ${ASSISTANT_NAME_MAX} characters or fewer`) }))(input);
   const account = await accountById(ctx.db, ctx.userId, data.account_id, true);

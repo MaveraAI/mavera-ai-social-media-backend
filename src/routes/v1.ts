@@ -20,7 +20,7 @@ v1.post('/me/tour-completed', async (c) => c.json(await tenant.completeTour(c.va
 v1.get('/accounts/:accountId/usage', async (c) => c.json(await tenant.accountUsage(c.var.auth, { account_id: c.req.param('accountId') })));
 v1.put('/accounts/:accountId/video-limit', async (c) =>
   c.json(await tenant.setVideoLimit(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId') })));
-// { name } -> the business's name for its AI Social Growth Manager ("" = default)
+// { name } -> the business's name for its AI Social Media Growth Manager ("" = default)
 v1.put('/accounts/:accountId/onboarding', async (c) =>
   c.json(await tenant.saveOnboarding(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId') })));
 v1.put('/accounts/:accountId/assistant-name', async (c) =>

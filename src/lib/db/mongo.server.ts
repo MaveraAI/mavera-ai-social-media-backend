@@ -15,7 +15,7 @@ export type SubAccountDoc = {
   monthly_video_limit: number;
   /** Missing on older accounts: the default plan's image allowance applies. */
   monthly_image_limit?: number;
-  /** The business's name for its AI Social Growth Manager (null or missing = default name). */
+  /** The business's name for its AI Social Media Growth Manager (null or missing = default name). */
   assistant_name?: string | null;
   created_at: Date;
   /** Bumped inside transactions so concurrent writers on one sub-account conflict and retry, like SELECT ... FOR UPDATE. */

@@ -14,7 +14,7 @@ function ctx() {
 }
 const account = { id: '11111111-1111-4111-8111-111111111111', agency_id: 'agency', client_id: 'acme', name: 'Acme', timezone: 'Europe/London', monthly_video_limit: 10, monthly_image_limit: 30 };
 
-describe("the AI Social Growth Manager's name", () => {
+describe("the AI Social Media Growth Manager's name", () => {
   it('saves it on the business for its admins, and an empty name goes back to the default', async () => {
     accountById.mockResolvedValue(account);
     const { c, updates } = ctx();
