@@ -23,17 +23,12 @@ import { z } from 'zod';
  * set up (ONBOARDING_EMAIL_WEBHOOK_URL), otherwise through Resend. Never throws.
  */
 export async function deliver(mail: Mail & { html: string }): Promise<boolean> {
-  // A named sender (Jay) needs Resend with a verified mavera.ai address; the n8n flow always sends as maverick@.
-  if (mail.from && await sendMail(mail).catch(() => false)) return true;
   if (onboardingViaN8n()) {
     if (await sendOnboardingEmail({ to: mail.to, subject: mail.subject, html: mail.html }).catch(() => false)) return true;
   }
   return sendMail(mail).catch(() => false);
 }
 
-/** Who customer emails come from: CUSTOMER_MAIL_FROM, e.g. "Jay from Mavera AI <jay@mavera.ai>" (sent through Resend). */
-export const customerSender = () => process.env['CUSTOMER_MAIL_FROM']?.trim() || '';
-const senderName = () => customerSender().replace(/\s*<.*$/, '').replace(/\s+from\s+.*$/i, '').trim() || 'Jay';
 
 /** Who hears about new video requests (comma-separated; PRODUCTION_TEAM_EMAIL overrides). */
 export const productionTeamEmails = () =>
@@ -129,7 +124,7 @@ export function readyDraft(business: string, videos: number, firstName?: string 
   const plural = videos === 1 ? 'video is' : 'videos are';
   return {
     subject: `Your ${plural} ready`,
-    message: `Hi${firstName ? ` ${firstName}` : ''},\n\nGood news: your new ${videos === 1 ? 'video' : 'videos'} for ${business} ${videos === 1 ? 'is' : 'are'} ready. Have a look, then approve and schedule ${videos === 1 ? 'it' : 'them'} when you're happy.\n\nIf you'd like any changes, just reply to this email.\n\nBest regards,\n${senderName()}\nMavera AI`,
+    message: `Hi${firstName ? ` ${firstName}` : ''},\n\nGood news: your new ${videos === 1 ? 'video' : 'videos'} for ${business} ${videos === 1 ? 'is' : 'are'} ready. Have a look, then approve and schedule ${videos === 1 ? 'it' : 'them'} when you're happy.\n\nIf you'd like any changes, just reply to this email.\n\nBest regards,\nThe Mavera AI team`,
   };
 }
 
@@ -289,9 +284,9 @@ async function customerRecipients(db: Collections, doc: ProductionDoc) {
 async function emailCustomer(db: Collections, doc: ProductionDoc, edited?: { subject: string; message: string }) {
   const { to } = await customerRecipients(db, doc);
   const mail = readyEmail(doc.business, doc.videos, `${primaryFrontendUrl()}/workspace?job=${encodeURIComponent(doc.job_id)}`, edited);
-  const from = customerSender() || undefined;
+
   const sent: string[] = [], failed: string[] = [];
-  for (const address of to) ((await deliver({ to: address, ...mail, ...(from ? { from } : {}) })) ? sent : failed).push(address);
+  for (const address of to) ((await deliver({ to: address, ...mail })) ? sent : failed).push(address);
   return { sent_at: new Date(), to: sent, failed: to.length ? failed : ['(no customer email on file)'], subject: mail.subject };
 }
 
@@ -300,7 +295,8 @@ export async function readyEmailDraft(ctx: AuthContext, id: string): Promise<Rea
   const doc = await taskFor(ctx, id);
   const { to, first } = await customerRecipients(ctx.db, doc);
   const draft = readyDraft(doc.business, doc.videos, first);
-  const from = customerSender() || 'Mavera AI <maverick@mavera.ai>';
+  // The existing sender: the n8n email flow (Mavera AI, maverick@mavera.ai).
+  const from = 'Mavera AI <maverick@mavera.ai>';
   return { to, from, ...draft };
 }
 

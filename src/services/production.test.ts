@@ -180,9 +180,9 @@ describe("the production team's page", () => {
     const draft = await readyEmailDraft(c, production().id);
     expect(draft).toMatchObject({ to: ['owner@bloom.example'], subject: 'Your video is ready' });
     expect(draft.message).toContain('Bloom Café');
-    expect(draft.message).toContain('Best regards,\nJay\nMavera AI');
+    expect(draft.message).toContain('Best regards,\nThe Mavera AI team');
     sm.mockImplementation(async (path: string) => path.startsWith('sm/job?') ? { posts: [{ post_id: 'job_7_new_p01', type: 'video', status: 'in_production' }] } : { ok: true });
-    const t = await markReady(c, production().id, { video_urls: ['https://files.example/latte.mp4'], email: { subject: 'Your latte video is here', message: 'Hi Sarah,\n\nHere it is!\n\nJay' } });
+    const t = await markReady(c, production().id, { video_urls: ['https://files.example/latte.mp4'], email: { subject: 'Your latte video is here', message: 'Hi Sarah,\n\nHere it is!\n\nThe Mavera AI team' } });
     expect(sent[0]).toMatchObject({ to: 'owner@bloom.example', subject: 'Your latte video is here' });
     expect(sent[0]!.text).toContain('Here it is!');
     expect(t.notification).toMatchObject({ to: ['owner@bloom.example'], failed: [], subject: 'Your latte video is here' });
