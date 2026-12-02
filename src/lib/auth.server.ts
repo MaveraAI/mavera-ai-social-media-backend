@@ -44,6 +44,8 @@ export const auth = betterAuth({
     minPasswordLength: 6,
     maxPasswordLength: 128,
     revokeSessionsOnPasswordReset: true,
+    // Welcome and "forgot password" links work for 7 days (Better Auth's default is 1 hour); still single use.
+    resetPasswordTokenExpiresIn: 60 * 60 * 24 * 7,
     // The user has chosen their own password, so /mavera/welcome sends them to log in from now on.
     onPasswordReset: async ({ user }) => {
       await (await collections()).users.updateOne({ _id: user.id }, { $set: { password_setup_pending: false } })
@@ -131,7 +133,7 @@ export async function sendPasswordSetupEmail(email: string, info: WelcomeInfo = 
 
 /**
  * A fresh set-password link for an existing user, made exactly like the onboarding email's
- * link (Better Auth's reset token, 1 hour, single use) but returned instead of emailed.
+ * link (Better Auth's reset token, 7 days, single use) but returned instead of emailed.
  */
 export async function createPasswordSetupLink(email: string): Promise<string | null> {
   const entry: { url?: string } = {};

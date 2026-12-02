@@ -208,7 +208,7 @@ export function welcomeEmail(url: string, info: WelcomeInfo = {}) {
     },
     steps: copy.steps,
     button: { label: 'Set my password', url },
-    smallPrint: 'This link works for 1 hour. After that, use "Forgot password?" on the log in page to get a new one. If you didn\'t expect this email, you can ignore it.',
+    smallPrint: 'This link works for 7 days. After that, use "Forgot password?" on the log in page to get a new one. If you didn\'t expect this email, you can ignore it.',
   });
 }
 
@@ -221,7 +221,7 @@ export function resetPasswordEmail(url: string, name?: string | null) {
     title: `Reset your password${greeting(name)}`,
     intro: 'We received a request to reset the password for your Mavera AI account. Choose a new one using the button below.',
     button: { label: 'Choose a new password', url },
-    smallPrint: 'This link works for 1 hour and can be used once. If you didn\'t ask to reset your password, you can ignore this email: your password stays the same.',
+    smallPrint: 'This link works for 7 days and can be used once. If you didn\'t ask to reset your password, you can ignore this email: your password stays the same.',
   });
 }
 
