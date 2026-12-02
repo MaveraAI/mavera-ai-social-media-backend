@@ -9,6 +9,7 @@ import { collections, getMongo, withTransaction } from '@/lib/db/mongo.server';
 import { AccountDeletionBlocked, hasPendingInvitation, leaveAllAccounts } from '@/lib/mavera/tenant.server';
 import { sendMail } from '@/lib/mail.server';
 import { onboardingViaN8n, sendOnboardingEmail } from '@/lib/onboarding-mail.server';
+import { customWelcome } from '@/lib/custom-welcome.server';
 import { accountDeletedEmail, confirmEmail, resetPasswordEmail, welcomeEmail, type WelcomeInfo } from '@/lib/email-template.server';
 import { cookieSameSite, frontendOrigins, primaryFrontendUrl } from '@/config';
 
@@ -59,7 +60,8 @@ export const auth = betterAuth({
       if (capture) { capture.url = url; return; }
       const welcome = welcomeEmails.get(user.email);
       if (welcome) {
-        const mail = welcomeEmail(url, { name: user.name, ...welcome.info });
+        // A few accounts get their own welcome email (custom-welcome.server.ts); everyone else the standard one.
+        const mail = customWelcome(user.email, url, { name: user.name, ...welcome.info }) ?? welcomeEmail(url, { name: user.name, ...welcome.info });
         // Onboarding goes out through n8n (from maverick@mavera.ai) when configured, otherwise through Resend.
         welcome.sent = onboardingViaN8n()
           ? await sendOnboardingEmail({ to: user.email, subject: mail.subject, html: mail.html })
