@@ -14,7 +14,7 @@ vi.mock('@/lib/onboarding-mail.server', () => ({
   sendOnboardingEmail: async (m: { to: string; subject: string; html: string }) => { n8n.sent.push(m); return true; },
 }));
 const { createJob, getJob, revisePost } = await import('./content');
-const { listProductions, markReady, setManagedVideos, updateStage, videoUploadUrl } = await import('./production');
+const { listProductions, markReady, readyEmailDraft, setManagedVideos, updateStage, videoUploadUrl } = await import('./production');
 
 type Doc = Record<string, any>;
 const matches = (doc: Doc, f: Doc): boolean => Object.entries(f).every(([k, v]) =>
@@ -172,6 +172,21 @@ describe("the production team's page", () => {
     expect(t.stages.every((s) => s.progress === 100)).toBe(true);
     expect(sent.map((m) => m.to)).toEqual(['owner@bloom.example']);
     expect(sent[0]!.subject).toBe('Your video is ready');
+  });
+
+  it('suggests the ready email, sends it as the team edited it, and records who got it', async () => {
+    const c = ctx('team', true);
+    c.db.productions.rows.push(production());
+    const draft = await readyEmailDraft(c, production().id);
+    expect(draft).toMatchObject({ to: ['owner@bloom.example'], subject: 'Your video is ready' });
+    expect(draft.message).toContain('Bloom Café');
+    expect(draft.message).toContain('Best regards,\nJay\nMavera AI');
+    sm.mockImplementation(async (path: string) => path.startsWith('sm/job?') ? { posts: [{ post_id: 'job_7_new_p01', type: 'video', status: 'in_production' }] } : { ok: true });
+    const t = await markReady(c, production().id, { video_urls: ['https://files.example/latte.mp4'], email: { subject: 'Your latte video is here', message: 'Hi Sarah,\n\nHere it is!\n\nJay' } });
+    expect(sent[0]).toMatchObject({ to: 'owner@bloom.example', subject: 'Your latte video is here' });
+    expect(sent[0]!.text).toContain('Here it is!');
+    expect(t.notification).toMatchObject({ to: ['owner@bloom.example'], failed: [], subject: 'Your latte video is here' });
+    expect(c.db.productions.rows[0]!['notification']).toMatchObject({ to: ['owner@bloom.example'] });
   });
 
   it('needs one link per video, and marks nothing ready when a video cannot be attached', async () => {

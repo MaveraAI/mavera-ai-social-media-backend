@@ -93,6 +93,8 @@ export type ProductionDoc = {
   video_urls: string[]; created_at: Date; due_at: Date; ready_at: Date | null; updated_at: Date;
   /** Everything the customer asked for (missing on the first requests). */
   request?: ProductionRequest | null;
+  /** The customer's ready email: when, to whom, and who it couldn't reach. */
+  notification?: { sent_at: Date; to: string[]; failed: string[]; subject: string } | null;
 };
 /** Better Auth's `user` collection; `_id` is the user's UUID string. */
 export type AuthUserDoc = {

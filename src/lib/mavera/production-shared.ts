@@ -31,6 +31,8 @@ export type ProductionTask = ProductionView & {
   platforms: string[]; requested_by: string | null; video_urls: string[];
   /** Missing on requests made before it was saved. */
   request: ProductionRequest | null;
+  /** The customer's ready email: who got it and who didn't (null until marked ready). */
+  notification: ProductionNotification | null;
 };
 
 /** Everything the customer asked for, saved with the request (and emailed to the team). */
@@ -81,5 +83,14 @@ export const stageUpdateSchema = z.object({
 });
 export const productionReadySchema = z.object({
   video_urls: z.array(z.string().trim().max(2000).regex(/^https:\/\/\S+$/i, 'Use https links to the finished videos')).min(1, 'Add the finished video').max(5),
+  /** The customer's email as the team edited it (the suggested one when left out). */
+  email: z.object({
+    subject: z.string().trim().min(1, 'Add a subject').max(200, 'Keep the subject under 200 characters'),
+    message: z.string().trim().min(1, 'Write a message').max(5000, 'Keep the message under 5,000 characters'),
+  }).optional(),
 });
+/** The customer's "video is ready" email, suggested for the team to check and edit before sending. */
+export type ReadyEmailDraft = { to: string[]; from: string; subject: string; message: string };
+/** Whether the customer was emailed when the video was marked ready. */
+export type ProductionNotification = { sent_at: string; to: string[]; failed: string[]; subject: string };
 export const managedVideosSchema = z.object({ on: z.boolean() });
