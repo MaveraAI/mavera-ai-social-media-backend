@@ -14,7 +14,7 @@ vi.mock('@/lib/onboarding-mail.server', () => ({
   sendOnboardingEmail: async (m: { to: string; subject: string; html: string }) => { n8n.sent.push(m); return true; },
 }));
 const { createJob, getJob, revisePost } = await import('./content');
-const { listProductions, markReady, setManagedVideos, updateStage, videoUploadUrl } = await import('./production');
+const { listProductions, markReady, readyEmailDraft, setManagedVideos, updateStage, videoUploadUrl } = await import('./production');
 
 type Doc = Record<string, any>;
 const matches = (doc: Doc, f: Doc): boolean => Object.entries(f).every(([k, v]) =>
@@ -62,12 +62,9 @@ describe('managed videos', () => {
     const p = c.db.productions.rows[0]!;
     expect(p).toMatchObject({ job_id: 'job_7_new', business: 'Bloom Café', brief: 'New pumpkin spice latte', videos: 1, status: 'in_production', requested_by: 'owner@bloom.example' });
     expect(p['due_at'].getTime() - p['created_at'].getTime()).toBe(12 * 3_600_000);
-    expect(sent.map((m) => m.to)).toEqual(['hello@mavera.ai', 'owner@bloom.example']);
+    // Only the team is emailed; the customer sees the production screen on their campaign instead.
+    expect(sent.map((m) => m.to)).toEqual(["aiproducer@mavera.ai"]);
     expect(sent[0]!.subject).toBe('New video request: Bloom Café (1 video, 2 images)');
-    // The customer hears how long it takes.
-    expect(sent[1]!.subject).toBe('Your video is in production');
-    expect(sent[1]!.text).toContain('Up to 12 hours');
-    expect(sent[1]!.text).toMatch(/Ready by \w+day \d+ \w+ at \d+:\d\d [ap]m/);
     // Everything the customer asked for, who asked, and the business profile.
     for (const part of ['New pumpkin spice latte', 'How should the video open?: Milk swirling', 'Videos: 1', 'Images: 2', 'Platforms: Instagram',
       'Email: owner@bloom.example', 'Business ID: bloom', 'Campaign ID: job_7_new', 'What they do: Specialty coffee', 'Who it is for: Local commuters']) {
@@ -76,12 +73,12 @@ describe('managed videos', () => {
     expect(p['request']).toMatchObject({ images: 2, videos: 1, platforms: ['instagram'], requester_email: 'owner@bloom.example', profile: { description: 'Specialty coffee' } });
   });
 
-  it('emails hello@mavera.ai through the n8n email flow when it is set up', async () => {
+  it('emails aiproducer@mavera.ai through the n8n email flow when it is set up', async () => {
     const c = ctx();
     n8n.on = true;
     sm.mockImplementation(async (path: string) => (path.startsWith('sm/brands?') ? { brands: [brand] } : { status: 'planning', job_id: 'job_7_new' }));
     await createJob(c, request);
-    expect(n8n.sent.map((m) => m.to)).toEqual(['hello@mavera.ai', 'owner@bloom.example']);
+    expect(n8n.sent.map((m) => m.to)).toEqual(["aiproducer@mavera.ai"]);
     expect(n8n.sent[0]!.subject).toBe('New video request: Bloom Café (1 video, 2 images)');
     expect(n8n.sent[0]!.html).toContain('New pumpkin spice latte');
     expect(sent).toHaveLength(0);
@@ -172,6 +169,21 @@ describe("the production team's page", () => {
     expect(t.stages.every((s) => s.progress === 100)).toBe(true);
     expect(sent.map((m) => m.to)).toEqual(['owner@bloom.example']);
     expect(sent[0]!.subject).toBe('Your video is ready');
+  });
+
+  it('suggests the ready email, sends it as the team edited it, and records who got it', async () => {
+    const c = ctx('team', true);
+    c.db.productions.rows.push(production());
+    const draft = await readyEmailDraft(c, production().id);
+    expect(draft).toMatchObject({ to: ['owner@bloom.example'], subject: 'Your video is ready' });
+    expect(draft.message).toContain('Bloom Café');
+    expect(draft.message).toContain('Best regards,\nThe Mavera AI team');
+    sm.mockImplementation(async (path: string) => path.startsWith('sm/job?') ? { posts: [{ post_id: 'job_7_new_p01', type: 'video', status: 'in_production' }] } : { ok: true });
+    const t = await markReady(c, production().id, { video_urls: ['https://files.example/latte.mp4'], email: { subject: 'Your latte video is here', message: 'Hi Sarah,\n\nHere it is!\n\nThe Mavera AI team' } });
+    expect(sent[0]).toMatchObject({ to: 'owner@bloom.example', subject: 'Your latte video is here' });
+    expect(sent[0]!.text).toContain('Here it is!');
+    expect(t.notification).toMatchObject({ to: ['owner@bloom.example'], failed: [], subject: 'Your latte video is here' });
+    expect(c.db.productions.rows[0]!['notification']).toMatchObject({ to: ['owner@bloom.example'] });
   });
 
   it('needs one link per video, and marks nothing ready when a video cannot be attached', async () => {

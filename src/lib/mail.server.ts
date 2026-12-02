@@ -1,12 +1,12 @@
 // Server-only email sending through Resend's HTTP API (https://resend.com).
-// Set RESEND_API_KEY and MAIL_FROM (e.g. "Mavera AI <hello@mavera.ai>") to enable it.
+// Set RESEND_API_KEY and MAIL_FROM (e.g. "Mavera AI <aiproducer@mavera.ai>") to enable it.
 // Without them, development logs the message to the server console so links can
 // still be tested; production only logs that email is not configured.
-export type Mail = { to: string; subject: string; text: string; html?: string };
+export type Mail = { to: string; subject: string; text: string; html?: string; /** Overrides MAIL_FROM, e.g. "Jay from Mavera AI <jay@mavera.ai>". */ from?: string };
 
 export async function sendMail(mail: Mail): Promise<boolean> {
   const key = process.env['RESEND_API_KEY'];
-  const from = process.env['MAIL_FROM'];
+  const from = mail.from || process.env['MAIL_FROM'];
   if (!key || !from) {
     if (process.env['NODE_ENV'] !== 'production') {
       console.warn(`[mail] Email sending is not configured. Would send to ${mail.to}: "${mail.subject}"\n${mail.text}`);

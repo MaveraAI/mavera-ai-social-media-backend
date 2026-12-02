@@ -98,7 +98,7 @@ export function renderEmail(c: EmailContent): { subject: string; html: string; t
   <tr><td style="padding:36px 40px 0;">
     <p style="margin:0 0 10px;font-size:13px;font-weight:bold;letter-spacing:2px;color:${VIOLET};text-transform:uppercase;">${esc(c.eyebrow)}</p>
     <h1 style="margin:0 0 18px;font-size:30px;line-height:1.2;color:${INK};font-family:${FONT};">${esc(c.title)}</h1>
-    <p style="margin:0;font-size:16px;line-height:1.6;color:${INK};">${rich(c.intro)}</p>
+    <p style="margin:0;font-size:16px;line-height:1.6;color:${INK};white-space:pre-line;">${rich(c.intro)}</p>
   </td></tr>
   ${c.card ? cardHtml(c.card) : ''}
   ${c.sections?.length ? sectionsHtml(c.sections) : ''}

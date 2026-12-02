@@ -103,5 +103,7 @@ v1.get('/productions', async (c) => c.json(await production.listProductions(c.va
 v1.post('/productions/:id/stage', async (c) => c.json(await production.updateStage(c.var.auth, c.req.param('id'), await readJson(c))));
 // { index, mime_type? } -> { upload_url, method, headers, video_url }: the browser uploads the finished video straight to storage
 v1.post('/productions/:id/upload-url', async (c) => c.json(await production.videoUploadUrl(c.var.auth, c.req.param('id'), await readJson(c))));
-// { video_urls: [one https link per video] } -> attaches them to the campaign's video posts and emails the customer
+// -> { to, from, subject, message }: the customer's ready email, for the team to check and edit
+v1.get('/productions/:id/ready-email', async (c) => c.json(await production.readyEmailDraft(c.var.auth, c.req.param('id'))));
+// { video_urls: [one https link per video], email?: { subject, message } } -> attaches them to the campaign's video posts and emails the customer
 v1.post('/productions/:id/ready', async (c) => c.json(await production.markReady(c.var.auth, c.req.param('id'), await readJson(c))));

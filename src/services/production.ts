@@ -14,7 +14,7 @@ import { label, validate, type Post } from '@/lib/mavera/sm-shared';
 import { accountById, iso, requireAgency } from '@/lib/mavera/tenant.server';
 import {
   PRODUCTION_HOURS, freshStages, managedVideosSchema, productionReadySchema, stageUpdateSchema,
-  type ProductionRequest, type ProductionTask, type ProductionView,
+  type ProductionRequest, type ProductionTask, type ProductionView, type ReadyEmailDraft,
 } from '@/lib/mavera/production-shared';
 import { z } from 'zod';
 
@@ -29,9 +29,10 @@ export async function deliver(mail: Mail & { html: string }): Promise<boolean> {
   return sendMail(mail).catch(() => false);
 }
 
+
 /** Who hears about new video requests (comma-separated; PRODUCTION_TEAM_EMAIL overrides). */
 export const productionTeamEmails = () =>
-  (process.env['PRODUCTION_TEAM_EMAIL'] || 'hello@mavera.ai').split(',').map((e) => e.trim()).filter(Boolean);
+  (process.env['PRODUCTION_TEAM_EMAIL'] || 'aiproducer@mavera.ai').split(',').map((e) => e.trim()).filter(Boolean);
 
 const idSchema = z.string().uuid('Video request not found');
 
@@ -46,6 +47,7 @@ export function toTask(doc: ProductionDoc): ProductionTask {
   return {
     ...toView(doc), client_id: doc.client_id, business: doc.business, brief: doc.brief, direction: doc.direction,
     platforms: doc.platforms, requested_by: doc.requested_by, video_urls: doc.video_urls, request: doc.request ?? null,
+    notification: doc.notification ? { sent_at: iso(doc.notification.sent_at)!, to: doc.notification.to, failed: doc.notification.failed, subject: doc.notification.subject } : null,
   };
 }
 
@@ -117,15 +119,25 @@ export function inProductionEmail(business: string, videos: number, due: Date, t
   });
 }
 
-/** The customer's email when the video is ready. */
-export function readyEmail(business: string, videos: number, url: string) {
+/** The suggested "video is ready" email the team checks and can edit before it goes. */
+export function readyDraft(business: string, videos: number, firstName?: string | null) {
   const plural = videos === 1 ? 'video is' : 'videos are';
-  return renderEmail({
+  return {
     subject: `Your ${plural} ready`,
+    message: `Hi${firstName ? ` ${firstName}` : ''},\n\nGood news: your new ${videos === 1 ? 'video' : 'videos'} for ${business} ${videos === 1 ? 'is' : 'are'} ready. Have a look, then approve and schedule ${videos === 1 ? 'it' : 'them'} when you're happy.\n\nIf you'd like any changes, just reply to this email.\n\nBest regards,\nThe Mavera AI team`,
+  };
+}
+
+/** The customer's email when the video is ready (the team's edited subject and message, or the suggested ones). */
+export function readyEmail(business: string, videos: number, url: string, edited?: { subject: string; message: string }) {
+  const plural = videos === 1 ? 'video is' : 'videos are';
+  const draft = edited ?? readyDraft(business, videos);
+  return renderEmail({
+    subject: draft.subject,
     preheader: 'Review it, then approve and schedule it in one click.',
     eyebrow: 'Your content',
     title: `Your ${plural} ready`,
-    intro: `Our AI agents have finished your new ${videos === 1 ? 'video' : 'videos'} for **${business}**. Have a look, then approve and schedule ${videos === 1 ? 'it' : 'them'} when you're happy.`,
+    intro: draft.message,
     button: { label: videos === 1 ? 'Review my video' : 'Review my videos', url },
     smallPrint: 'You get this email when a video made for you is ready.',
   });
@@ -154,11 +166,6 @@ export async function startProduction(db: Collections, input: {
   await db.productions.insertOne(doc);
   const mail = newRequestEmail(doc, `${primaryFrontendUrl()}/production?request=${doc.id}`);
   for (const to of productionTeamEmails()) await deliver({ to, ...mail });
-  // The customer: their video is in production, with how long it takes.
-  if (user?.email) {
-    const tz = (await db.subAccounts.findOne({ id: input.account.id }).catch(() => null))?.timezone ?? 'Europe/London';
-    await deliver({ to: user.email, ...inProductionEmail(doc.business, doc.videos, doc.due_at, tz, `${primaryFrontendUrl()}/workspace?job=${encodeURIComponent(doc.job_id)}`) });
-  }
   return doc;
 }
 
@@ -228,8 +235,13 @@ export async function markReady(ctx: AuthContext, id: string, input: unknown) {
   const now = new Date();
   const stages = doc.stages.map((s) => ({ ...s, progress: 100, started_at: s.started_at ?? now, done_at: s.done_at ?? now }));
   await ctx.db.productions.updateOne({ id: doc.id }, { $set: { stages, status: 'ready', ready_at: now, video_urls: data.video_urls, updated_at: now } });
-  await emailCustomer(ctx.db, doc).catch((error: unknown) => console.warn('[production] Could not email the customer', error instanceof Error ? error.message : error));
-  return toTask({ ...doc, stages, status: 'ready', ready_at: now, video_urls: data.video_urls, updated_at: now });
+  // Email the customer and save who got it, so the page can show it was delivered.
+  const notification = await emailCustomer(ctx.db, doc, data.email).catch((error: unknown) => {
+    console.warn('[production] Could not email the customer', error instanceof Error ? error.message : error);
+    return { sent_at: new Date(), to: [] as string[], failed: ['(no recipients reached)'], subject: data.email?.subject ?? '' };
+  });
+  await ctx.db.productions.updateOne({ id: doc.id }, { $set: { notification } });
+  return toTask({ ...doc, stages, status: 'ready', ready_at: now, video_urls: data.video_urls, updated_at: now, notification });
 }
 
 const uploadSchema = z.object({
@@ -255,12 +267,32 @@ export async function videoUploadUrl(ctx: AuthContext, id: string, input: unknow
 }
 
 /** The person who asked for the video, and the business's admins. */
-async function emailCustomer(db: Collections, doc: ProductionDoc) {
+async function customerRecipients(db: Collections, doc: ProductionDoc) {
   const admins = await db.subAccountMemberships.find({ sub_account_id: doc.sub_account_id, role: 'admin', revoked_at: null }).toArray();
   const users = admins.length ? await db.users.find({ _id: { $in: admins.map((a) => a.user_id) } }).toArray() : [];
   const to = [...new Set([doc.requested_by, ...users.map((u) => u.email)].filter((e): e is string => !!e))];
-  const mail = readyEmail(doc.business, doc.videos, `${primaryFrontendUrl()}/workspace?job=${encodeURIComponent(doc.job_id)}`);
-  for (const address of to) await deliver({ to: address, ...mail });
+  const first = users.find((u) => u.email === doc.requested_by)?.name?.trim().split(/\s+/)[0] ?? users[0]?.name?.trim().split(/\s+/)[0] ?? null;
+  return { to, first };
+}
+
+/** Sends the ready email (edited or suggested) to everyone it should reach, and says who got it. */
+async function emailCustomer(db: Collections, doc: ProductionDoc, edited?: { subject: string; message: string }) {
+  const { to } = await customerRecipients(db, doc);
+  const mail = readyEmail(doc.business, doc.videos, `${primaryFrontendUrl()}/workspace?job=${encodeURIComponent(doc.job_id)}`, edited);
+
+  const sent: string[] = [], failed: string[] = [];
+  for (const address of to) ((await deliver({ to: address, ...mail })) ? sent : failed).push(address);
+  return { sent_at: new Date(), to: sent, failed: to.length ? failed : ['(no customer email on file)'], subject: mail.subject };
+}
+
+/** The suggested ready email for the team to check and edit: who it goes to, who it's from, subject and message. */
+export async function readyEmailDraft(ctx: AuthContext, id: string): Promise<ReadyEmailDraft> {
+  const doc = await taskFor(ctx, id);
+  const { to, first } = await customerRecipients(ctx.db, doc);
+  const draft = readyDraft(doc.business, doc.videos, first);
+  // The existing sender: the n8n email flow (Mavera AI, maverick@mavera.ai).
+  const from = 'Mavera AI <maverick@mavera.ai>';
+  return { to, from, ...draft };
 }
 
 /** Agency admins switch managed videos on or off for a business. */
