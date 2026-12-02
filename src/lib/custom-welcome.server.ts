@@ -19,10 +19,12 @@ const GREY = '#5c5670';
 const VIOLET = '#7b2de8';
 
 /** The Mavera AI welcome experience (two ready-made video prompts), designed for Cronin. */
-function croninWelcome(url: string, info: WelcomeInfo): Mail {
+function croninWelcome(url: string, info: WelcomeInfo, email: string): Mail {
   const img = `${assets()}/welcome-cronin`;
   const name = (info.brandName || 'Cronin').trim();
   const href = esc(url);
+  // The access link works for 1 hour; this opens "Forgot your password?" with their email filled in.
+  const forgotLink = `${appUrl()}/auth?forgot=1&email=${encodeURIComponent(email)}`;
   const videos = [
     { n: 'Video 01', title: 'Invest with Nuha', thumb: 'thumb1.png', prompt: "Create a premium animated video introducing Nuha as a trusted property investment adviser in Abu Dhabi. Showcase Modon's Hudayriyat Island, luxury properties and exceptional lifestyles through cinematic storytelling, elegant animation and a warm, engaging female voice." },
     { n: 'Video 02', title: 'Cronin Real Estate', thumb: 'thumb2.png', prompt: 'Create a premium cinematic animated brand video showcasing Cronin Real Estate, its property expertise since 2008 and its services across buying, selling, investing, leasing, management and relocation in Abu Dhabi. Use elegant visuals, emotional storytelling and a warm male voice.' },
@@ -62,6 +64,7 @@ function croninWelcome(url: string, info: WelcomeInfo): Mail {
         <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="border-radius:999px;background:${VIOLET};background-image:linear-gradient(180deg,#8b3ff2,#6a1fd6);">
           <a href="${href}" style="display:inline-block;padding:14px 28px;font-family:${FONT};font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:999px;">Access your account &rarr;</a>
         </td></tr></table>
+        <p style="margin:10px 0 0;font-family:${FONT};font-size:12px;color:#8a849c;">Link expired? <a href="${esc(forgotLink)}" style="color:${VIOLET};font-weight:bold;text-decoration:none;">Reset your password</a></p>
       </td>
       <td width="230" valign="middle" align="right"><img src="${img}/laptop.png" width="230" alt="" style="display:block;width:230px;height:auto;border:0;"></td>
     </tr></table>
@@ -72,9 +75,9 @@ function croninWelcome(url: string, info: WelcomeInfo): Mail {
   ${cards}
   <tr><td align="center" style="padding:14px 24px 6px;"><img src="${img}/tagline.png" width="420" alt="Let's get your business supercharged!" style="display:block;width:420px;max-width:100%;height:auto;border:0;"></td></tr>
   <tr><td><img src="${img}/footer.png" width="600" alt="Create faster · Produce more · Grow your brand" style="display:block;width:100%;max-width:600px;height:auto;border:0;"></td></tr>
-  <tr><td style="padding:18px 40px 26px;background:#ffffff;font-family:${FONT};font-size:12px;line-height:1.6;color:#8a849c;">
-    Button not working? Copy this link into your browser:<br><a href="${href}" style="color:${VIOLET};word-break:break-all;">${href}</a><br><br>
-    This link works for 1 hour. After that, use "Forgot password?" on the log in page to get a new one.<br>Mavera AI &middot; <a href="https://mavera.ai" style="color:${VIOLET};text-decoration:none;">mavera.ai</a>
+  <tr><td style="padding:22px 40px 28px;background:#ffffff;font-family:${FONT};font-size:13px;line-height:1.6;color:#5c5670;">
+    <b style="color:#14101f;">Need a hand?</b> Contact <a href="mailto:support@mavera.ai" style="color:${VIOLET};text-decoration:none;font-weight:bold;">support@mavera.ai</a><br><br>
+    <span style="font-size:12px;color:#8a849c;">Mavera AI &middot; <a href="https://mavera.ai" style="color:${VIOLET};text-decoration:none;">mavera.ai</a></span>
   </td></tr>
 </table>
 </td></tr></table>
@@ -82,16 +85,16 @@ function croninWelcome(url: string, info: WelcomeInfo): Mail {
 
   const text = [
     `Hi ${name},`, '', 'Welcome to Mavera AI.', 'Thank you for choosing us. Your AI creative team is ready to bring your ideas to life.', '',
-    `Access your account: ${url}`, '',
+    `Access your account: ${url}`, `Link expired? Reset your password: ${appUrl()}/auth?forgot=1&email=${encodeURIComponent(email)}`, '',
     "Let's create your first two videos. Simply copy either prompt below into your AI Producer.", '',
     ...videos.flatMap((v) => [`${v.n} | ${v.title}`, v.prompt, '']),
-    "Let's get your business supercharged!", '', 'This link works for 1 hour.', 'Mavera AI · https://mavera.ai',
+    "Let's get your business supercharged!", '', 'Need a hand? Contact support@mavera.ai', 'Mavera AI · https://mavera.ai',
   ].join('\n');
   return { subject: 'Welcome to Mavera AI', html, text };
 }
 
 /** Accounts that get a special welcome email instead of the standard one (by login email). */
-const CUSTOM_WELCOMES: Record<string, (url: string, info: WelcomeInfo) => Mail> = {
+const CUSTOM_WELCOMES: Record<string, (url: string, info: WelcomeInfo, email: string) => Mail> = {
   'kehisa2741@aluminico.com': croninWelcome,
   'a.nouha@hotmail.fr': croninWelcome,
   'supermav@mavera.ai': croninWelcome,
@@ -100,5 +103,5 @@ const CUSTOM_WELCOMES: Record<string, (url: string, info: WelcomeInfo) => Mail> 
 /** The special welcome email for this new account, or null for the standard one. */
 export function customWelcome(email: string, url: string, info: WelcomeInfo): Mail | null {
   const make = CUSTOM_WELCOMES[email.trim().toLowerCase()];
-  return make ? make(url, info) : null;
+  return make ? make(url, info, email.trim().toLowerCase()) : null;
 }
