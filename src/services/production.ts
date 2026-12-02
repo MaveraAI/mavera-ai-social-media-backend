@@ -166,11 +166,6 @@ export async function startProduction(db: Collections, input: {
   await db.productions.insertOne(doc);
   const mail = newRequestEmail(doc, `${primaryFrontendUrl()}/production?request=${doc.id}`);
   for (const to of productionTeamEmails()) await deliver({ to, ...mail });
-  // The customer: their video is in production, with how long it takes.
-  if (user?.email) {
-    const tz = (await db.subAccounts.findOne({ id: input.account.id }).catch(() => null))?.timezone ?? 'Europe/London';
-    await deliver({ to: user.email, ...inProductionEmail(doc.business, doc.videos, doc.due_at, tz, `${primaryFrontendUrl()}/workspace?job=${encodeURIComponent(doc.job_id)}`) });
-  }
   return doc;
 }
 

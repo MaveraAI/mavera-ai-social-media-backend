@@ -62,12 +62,9 @@ describe('managed videos', () => {
     const p = c.db.productions.rows[0]!;
     expect(p).toMatchObject({ job_id: 'job_7_new', business: 'Bloom Café', brief: 'New pumpkin spice latte', videos: 1, status: 'in_production', requested_by: 'owner@bloom.example' });
     expect(p['due_at'].getTime() - p['created_at'].getTime()).toBe(12 * 3_600_000);
-    expect(sent.map((m) => m.to)).toEqual(['hello@mavera.ai', 'owner@bloom.example']);
+    // Only the team is emailed; the customer sees the production screen on their campaign instead.
+    expect(sent.map((m) => m.to)).toEqual(["hello@mavera.ai"]);
     expect(sent[0]!.subject).toBe('New video request: Bloom Café (1 video, 2 images)');
-    // The customer hears how long it takes.
-    expect(sent[1]!.subject).toBe('Your video is in production');
-    expect(sent[1]!.text).toContain('Up to 12 hours');
-    expect(sent[1]!.text).toMatch(/Ready by \w+day \d+ \w+ at \d+:\d\d [ap]m/);
     // Everything the customer asked for, who asked, and the business profile.
     for (const part of ['New pumpkin spice latte', 'How should the video open?: Milk swirling', 'Videos: 1', 'Images: 2', 'Platforms: Instagram',
       'Email: owner@bloom.example', 'Business ID: bloom', 'Campaign ID: job_7_new', 'What they do: Specialty coffee', 'Who it is for: Local commuters']) {
@@ -81,7 +78,7 @@ describe('managed videos', () => {
     n8n.on = true;
     sm.mockImplementation(async (path: string) => (path.startsWith('sm/brands?') ? { brands: [brand] } : { status: 'planning', job_id: 'job_7_new' }));
     await createJob(c, request);
-    expect(n8n.sent.map((m) => m.to)).toEqual(['hello@mavera.ai', 'owner@bloom.example']);
+    expect(n8n.sent.map((m) => m.to)).toEqual(["hello@mavera.ai"]);
     expect(n8n.sent[0]!.subject).toBe('New video request: Bloom Café (1 video, 2 images)');
     expect(n8n.sent[0]!.html).toContain('New pumpkin spice latte');
     expect(sent).toHaveLength(0);
