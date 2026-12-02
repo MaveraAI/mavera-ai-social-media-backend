@@ -9,6 +9,8 @@ describe('special welcome emails', () => {
     expect(m.html).toContain('Hi Cronin,');
     expect(m.html).toContain('https://social.mavera.ai/email/welcome-cronin/header.png');
     expect(m.text).toContain('Invest with Nuha');
+    expect(m.html).toContain('https://social.mavera.ai/copy?title=Video+01');
+    expect(m.html).toContain('/email/welcome-cronin/copy.png');
     expect(m.text).toContain('Cronin Real Estate');
     expect(m.html.length).toBeLessThan(100_000);
   });

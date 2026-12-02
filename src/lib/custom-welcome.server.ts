@@ -8,6 +8,9 @@ type Mail = { subject: string; html: string; text: string };
 /** Where the email images are served (the Social app's public folder). */
 const assets = () => `${(process.env['EMAIL_ASSETS_URL'] || 'https://social.mavera.ai').replace(/\/$/, '')}/email`;
 
+/** The Social app (where the Copy page is). */
+const appUrl = () => (process.env['EMAIL_ASSETS_URL'] || 'https://social.mavera.ai').replace(/\/$/, '');
+
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const FONT = "'Montserrat','Segoe UI',Helvetica,Arial,sans-serif";
@@ -24,14 +27,20 @@ function croninWelcome(url: string, info: WelcomeInfo): Mail {
     { n: 'Video 01', title: 'Invest with Nuha', thumb: 'thumb1.png', prompt: "Create a premium animated video introducing Nuha as a trusted property investment adviser in Abu Dhabi. Showcase Modon's Hudayriyat Island, luxury properties and exceptional lifestyles through cinematic storytelling, elegant animation and a warm, engaging female voice." },
     { n: 'Video 02', title: 'Cronin Real Estate', thumb: 'thumb2.png', prompt: 'Create a premium cinematic animated brand video showcasing Cronin Real Estate, its property expertise since 2008 and its services across buying, selling, investing, leasing, management and relocation in Abu Dhabi. Use elegant visuals, emotional storytelling and a warm male voice.' },
   ];
+  // Email apps can't copy, so Copy opens a page that copies the prompt in one tap (social.mavera.ai/copy).
+  const copyLink = (v: { n: string; title: string; prompt: string }) =>
+    `${appUrl()}/copy?${new URLSearchParams({ title: `${v.n} | ${v.title}`, text: v.prompt }).toString()}`;
   const cards = videos.map((v) => `
   <tr><td style="padding:0 24px 16px;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff;border:1px solid #ece6fb;border-radius:16px;">
       <tr>
-        <td width="150" valign="top" style="padding:16px 0 16px 16px;"><img src="${img}/${v.thumb}" width="150" alt="" style="display:block;width:150px;height:auto;border:0;border-radius:10px;"></td>
-        <td valign="top" style="padding:14px 18px 16px 18px;font-family:${FONT};">
-          <p style="margin:0 0 6px;font-size:17px;font-weight:bold;color:${INK};"><span style="color:${VIOLET};">${v.n}</span> <span style="color:#c9b8f5;">|</span> ${esc(v.title)}</p>
-          <p style="margin:0;font-size:13px;line-height:1.55;color:${GREY};">${esc(v.prompt)}</p>
+        <td width="130" valign="top" style="padding:16px 0 16px 16px;"><img src="${img}/${v.thumb}" width="130" alt="" style="display:block;width:130px;height:auto;border:0;border-radius:10px;"></td>
+        <td valign="top" style="padding:14px 12px 16px 16px;font-family:${FONT};">
+          <p style="margin:0 0 6px;font-size:16px;font-weight:bold;color:${INK};"><span style="color:${VIOLET};">${v.n}</span> <span style="color:#c9b8f5;">|</span> ${esc(v.title)}</p>
+          <p style="margin:0;font-size:12.5px;line-height:1.55;color:${GREY};">${esc(v.prompt)}</p>
+        </td>
+        <td width="92" valign="middle" style="padding:0 16px 0 0;">
+          <a href="${esc(copyLink(v))}" style="text-decoration:none;"><img src="${img}/copy.png" width="80" alt="Copy" style="display:block;width:80px;height:auto;border:0;"></a>
         </td>
       </tr>
     </table>
