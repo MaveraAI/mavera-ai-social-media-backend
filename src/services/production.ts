@@ -32,7 +32,7 @@ export async function deliver(mail: Mail & { html: string }): Promise<boolean> {
 
 /** Who hears about new video requests (comma-separated; PRODUCTION_TEAM_EMAIL overrides). */
 export const productionTeamEmails = () =>
-  (process.env['PRODUCTION_TEAM_EMAIL'] || 'hello@mavera.ai').split(',').map((e) => e.trim()).filter(Boolean);
+  (process.env['PRODUCTION_TEAM_EMAIL'] || 'aiproducer@mavera.ai').split(',').map((e) => e.trim()).filter(Boolean);
 
 const idSchema = z.string().uuid('Video request not found');
 
