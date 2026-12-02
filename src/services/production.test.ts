@@ -14,7 +14,7 @@ vi.mock('@/lib/onboarding-mail.server', () => ({
   sendOnboardingEmail: async (m: { to: string; subject: string; html: string }) => { n8n.sent.push(m); return true; },
 }));
 const { createJob, getJob, revisePost } = await import('./content');
-const { listProductions, markReady, readyEmailDraft, setManagedVideos, updateStage, videoUploadUrl } = await import('./production');
+const { listProductions, markReady, productionStatus, readyEmailDraft, reportUploadProgress, setManagedVideos, updateStage, videoUploadUrl } = await import('./production');
 
 type Doc = Record<string, any>;
 const matches = (doc: Doc, f: Doc): boolean => Object.entries(f).every(([k, v]) =>
@@ -207,6 +207,18 @@ describe("the production team's page", () => {
     expect(sm).toHaveBeenCalledWith('sm/post/video-upload-url', expect.objectContaining({ body: { post_id: 'job_7_new_p01', mime_type: 'video/mp4' } }));
     expect(r).toEqual({ upload_url: 'https://storage.example/put?sig=1', method: 'PUT', headers: { 'Content-Type': 'video/mp4' }, video_url: 'https://storage.example/v.mp4' });
     await expect(videoUploadUrl(c, production().id, { index: 1 })).rejects.toThrow(/no video waiting/);
+  });
+
+  it("shows the customer the team's upload progress live, from our record only", async () => {
+    const team = ctx('team', true);
+    team.db.productions.rows.push(production());
+    await reportUploadProgress(team, production().id, { percent: 50 });
+    const customer = ctx();
+    customer.db.productions.rows.push(team.db.productions.rows[0]!);
+    const r = await productionStatus(customer, 'job_7_new');
+    expect(r.production?.upload).toMatchObject({ percent: 50 });
+    expect(sm).not.toHaveBeenCalled();
+    await expect(reportUploadProgress(customer, production().id, { percent: 60 })).rejects.toThrow(/Agency administrator/);
   });
 
   it('lets agency admins switch managed videos on and off', async () => {

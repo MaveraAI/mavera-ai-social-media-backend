@@ -73,6 +73,8 @@ v1.post('/brands/:clientId/connect/retry', async (c) => c.json(await connections
 // ---------- Campaigns and publishing ----------
 v1.get('/jobs', async (c) => c.json(await content.listJobs(c.var.auth, { client_id: c.req.query('client_id') })));
 v1.get('/jobs/:jobId', async (c) => c.json(await content.getJob(c.var.auth, { job_id: c.req.param('jobId') })));
+// -> { production }: only our saved production record (cheap), for the customer's page to check every few seconds
+v1.get('/jobs/:jobId/production', async (c) => c.json(await production.productionStatus(c.var.auth, c.req.param('jobId'))));
 v1.post('/jobs', async (c) => c.json(await content.createJob(c.var.auth, await readJson(c))));
 // { client_id, goal, plan_days, start_date, image_posts?, video_posts?, posts_per_week?, platforms?, prompt? } -> { focus, mix, calendar }
 v1.post('/plan', async (c) => c.json(await content.planContent(c.var.auth, await readJson(c))));
@@ -101,6 +103,8 @@ v1.post('/posts/:postId/version', async (c) =>
 v1.get('/productions', async (c) => c.json(await production.listProductions(c.var.auth)));
 // { stage, progress (0-100) }
 v1.post('/productions/:id/stage', async (c) => c.json(await production.updateStage(c.var.auth, c.req.param('id'), await readJson(c))));
+// { percent } -> the team's upload progress, shown live to the customer
+v1.post('/productions/:id/upload-progress', async (c) => c.json(await production.reportUploadProgress(c.var.auth, c.req.param('id'), await readJson(c))));
 // { index, mime_type? } -> { upload_url, method, headers, video_url }: the browser uploads the finished video straight to storage
 v1.post('/productions/:id/upload-url', async (c) => c.json(await production.videoUploadUrl(c.var.auth, c.req.param('id'), await readJson(c))));
 // -> { to, from, subject, message }: the customer's ready email, for the team to check and edit

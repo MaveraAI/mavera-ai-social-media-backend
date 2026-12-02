@@ -24,7 +24,12 @@ export type ProductionStatus = 'in_production' | 'ready';
 export type ProductionView = {
   id: string; job_id: string; videos: number; status: ProductionStatus;
   created_at: string; due_at: string; ready_at: string | null; stages: StageState[];
+  /** The team is uploading the finished video(s): how far it has got (0-100) and when it last moved. */
+  upload?: { percent: number; updated_at: string } | null;
 };
+export const uploadProgressSchema = z.object({ percent: z.number().int().min(0).max(100) });
+/** An upload counts as live if it moved in the last 2 minutes (a stalled or abandoned one stops showing). */
+export const uploadIsLive = (u: ProductionView['upload'], now = Date.now()) => !!u && now - Date.parse(u.updated_at) < 120_000;
 /** What the team sees on the production page: the brief too, and the finished videos' links. */
 export type ProductionTask = ProductionView & {
   client_id: string; business: string; brief: string; direction: Record<string, string> | null;

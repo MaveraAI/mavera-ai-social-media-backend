@@ -13,7 +13,7 @@ import { smRequest as sm } from '@/lib/mavera/sm-api.server';
 import { label, validate, type Post } from '@/lib/mavera/sm-shared';
 import { accountById, iso, requireAgency } from '@/lib/mavera/tenant.server';
 import {
-  PRODUCTION_HOURS, freshStages, managedVideosSchema, productionReadySchema, stageUpdateSchema,
+  PRODUCTION_HOURS, freshStages, uploadProgressSchema, managedVideosSchema, productionReadySchema, stageUpdateSchema,
   type ProductionRequest, type ProductionTask, type ProductionView, type ReadyEmailDraft,
 } from '@/lib/mavera/production-shared';
 import { z } from 'zod';
@@ -41,6 +41,7 @@ export function toView(doc: ProductionDoc): ProductionView {
     id: doc.id, job_id: doc.job_id, videos: doc.videos, status: doc.status,
     created_at: iso(doc.created_at)!, due_at: iso(doc.due_at)!, ready_at: iso(doc.ready_at),
     stages: doc.stages.map((s) => ({ id: s.id, progress: s.progress, started_at: iso(s.started_at), done_at: iso(s.done_at) })),
+    upload: doc.status === 'in_production' && doc.upload ? { percent: doc.upload.percent, updated_at: iso(doc.upload.updated_at)! } : null,
   };
 }
 export function toTask(doc: ProductionDoc): ProductionTask {
@@ -179,6 +180,27 @@ export async function productionForJob(db: Collections, jobId: string) {
   }
 }
 
+/**
+ * The customer's quick check (every few seconds while their video is made): only our saved production record, so it
+ * never calls the content service. Anyone who can see the business may read it.
+ */
+export async function productionStatus(ctx: AuthContext, jobId: string) {
+  const id = validate(z.string().regex(/^[A-Za-z0-9_-]{3,100}$/))(jobId);
+  const doc = await ctx.db.productions.findOne({ job_id: id }, { projection: { _id: 0 } });
+  if (!doc) return { production: null };
+  await accountById(ctx.db, ctx.userId, doc.sub_account_id);
+  return { production: toView(doc) };
+}
+
+/** The team's browser reports how far the finished video's upload has got, so the customer sees it live. */
+export async function reportUploadProgress(ctx: AuthContext, id: string, input: unknown) {
+  const data = validate(uploadProgressSchema)(input);
+  const doc = await taskFor(ctx, id);
+  if (doc.status === 'ready') return { ok: true as const };
+  await ctx.db.productions.updateOne({ id: doc.id }, { $set: { upload: { percent: data.percent, updated_at: new Date() } } });
+  return { ok: true as const };
+}
+
 /** A video request the signed-in agency admin may work on. */
 async function taskFor(ctx: AuthContext, id: string) {
   const doc = await ctx.db.productions.findOne({ id: validate(idSchema)(id) }, { projection: { _id: 0 } });
@@ -234,7 +256,7 @@ export async function markReady(ctx: AuthContext, id: string, input: unknown) {
   }
   const now = new Date();
   const stages = doc.stages.map((s) => ({ ...s, progress: 100, started_at: s.started_at ?? now, done_at: s.done_at ?? now }));
-  await ctx.db.productions.updateOne({ id: doc.id }, { $set: { stages, status: 'ready', ready_at: now, video_urls: data.video_urls, updated_at: now } });
+  await ctx.db.productions.updateOne({ id: doc.id }, { $set: { stages, status: 'ready', ready_at: now, video_urls: data.video_urls, updated_at: now, upload: null } });
   // Email the customer and save who got it, so the page can show it was delivered.
   const notification = await emailCustomer(ctx.db, doc, data.email).catch((error: unknown) => {
     console.warn('[production] Could not email the customer', error instanceof Error ? error.message : error);

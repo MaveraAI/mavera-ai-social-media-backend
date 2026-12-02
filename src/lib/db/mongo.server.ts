@@ -95,6 +95,8 @@ export type ProductionDoc = {
   request?: ProductionRequest | null;
   /** The customer's ready email: when, to whom, and who it couldn't reach. */
   notification?: { sent_at: Date; to: string[]; failed: string[]; subject: string } | null;
+  /** How far the team's upload of the finished video(s) has got (shown live to the customer). */
+  upload?: { percent: number; updated_at: Date } | null;
 };
 /** Better Auth's `user` collection; `_id` is the user's UUID string. */
 export type AuthUserDoc = {
