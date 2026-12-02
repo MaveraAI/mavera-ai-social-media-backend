@@ -13,6 +13,7 @@ describe('special welcome emails', () => {
     expect(m.html.length).toBeLessThan(100_000);
   });
   it('keeps the standard welcome for everyone else', () => {
+    expect(customWelcome('A.Nouha@hotmail.fr', 'https://x', {})?.subject).toBe('Welcome to Mavera AI');
     expect(customWelcome('someone@example.com', 'https://x', {})).toBeNull();
   });
 });
