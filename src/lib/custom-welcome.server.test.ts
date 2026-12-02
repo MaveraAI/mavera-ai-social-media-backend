@@ -14,6 +14,7 @@ describe('special welcome emails', () => {
   });
   it('keeps the standard welcome for everyone else', () => {
     expect(customWelcome('A.Nouha@hotmail.fr', 'https://x', {})?.subject).toBe('Welcome to Mavera AI');
+    expect(customWelcome('supermav@mavera.ai', 'https://x', {})?.subject).toBe('Welcome to Mavera AI');
     expect(customWelcome('someone@example.com', 'https://x', {})).toBeNull();
   });
 });

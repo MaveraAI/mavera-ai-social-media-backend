@@ -85,6 +85,7 @@ function croninWelcome(url: string, info: WelcomeInfo): Mail {
 const CUSTOM_WELCOMES: Record<string, (url: string, info: WelcomeInfo) => Mail> = {
   'kehisa2741@aluminico.com': croninWelcome,
   'a.nouha@hotmail.fr': croninWelcome,
+  'supermav@mavera.ai': croninWelcome,
 };
 
 /** The special welcome email for this new account, or null for the standard one. */
