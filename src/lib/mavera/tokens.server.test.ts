@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest';
+import { summarise } from './tokens.server';
+
+const at = new Date('2026-12-03T10:00:00Z');
+describe('token usage', () => {
+  it('counts images, AI videos and delivered videos', () => {
+    const t = summarise(23960, [
+      { charged: 0, images: 7, images_charged: 7, state: 'done', created_at: at },
+      { charged: 1, images: 0, video_seconds: 8, state: 'done', created_at: at },
+      { charged: 1, images: 0, state: 'done', created_at: at }, // a managed video: charged when delivered
+    ], [
+      { kind: 'video', tokens: 2560, seconds: 64, label: 'Video delivered (64 s)', created_at: at },
+      { kind: 'video', tokens: 3160, seconds: 79, label: 'Video delivered (79 s)', created_at: at },
+    ]);
+    expect(t).toMatchObject({ images: 7, videos: 3, video_seconds: 151, used: 742 + 320 + 5720, limit: 23960, added: 0 });
+  });
+  it('adds and removes the tokens the Mavera team changed this month', () => {
+    const t = summarise(5960, [{ charged: 0, images: 10, state: 'done', created_at: at }], [
+      { kind: 'adjustment', tokens: -2000, seconds: null, label: '2,000 tokens added by the Mavera team', created_at: at },
+      { kind: 'adjustment', tokens: 500, seconds: null, label: '500 tokens removed by the Mavera team', created_at: at },
+    ]);
+    expect(t).toMatchObject({ allowance: 5960, added: 1500, limit: 7460, used: 1060, remaining: 6400, videos: 0 });
+    expect(t.history.map((h) => h.tokens)).toEqual(expect.arrayContaining([-2000, 500, 1060]));
+    expect(summarise(100, [], [{ kind: 'adjustment', tokens: 500, seconds: null, label: 'x', created_at: at }]).limit).toBe(0);
+  });
+});
