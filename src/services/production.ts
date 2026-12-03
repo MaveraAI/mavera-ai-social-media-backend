@@ -330,7 +330,7 @@ export async function readyEmailDraft(ctx: AuthContext, id: string): Promise<Rea
   const { to, first } = await customerRecipients(ctx.db, doc);
   const draft = readyDraft(doc.business, doc.videos, first);
   const from = CUSTOMER_EMAIL_SENDER;
-  return { to, from, ...draft };
+  return { to, from, cc: to.length ? copyTo().filter((c) => !to.includes(c)) : [], ...draft };
 }
 
 /** Agency admins switch managed videos on or off for a business. */
