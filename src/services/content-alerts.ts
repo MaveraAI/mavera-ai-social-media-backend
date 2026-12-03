@@ -1,5 +1,5 @@
 // Emails when a business has used 80% and 100% of this month's tokens (once each a month), pointing to an upgrade:
-// Compact Starter includes 23,960 tokens a month. Sent after content is created; never fails that request.
+// Compact Starter includes 10,000 tokens a month. Sent after content is created; never fails that request.
 import type { Collections, SubAccountDoc } from '@/lib/db/mongo.server';
 import { renderEmail } from '@/lib/email-template.server';
 import { sendMail } from '@/lib/mail.server';

@@ -49,7 +49,7 @@ describe('content allowance emails', () => {
     expect(first.html).toContain('4,780 of 5,960 tokens');
     expect(first.html).toContain('an AI image is 106 tokens');
     expect(first.html).toContain('Upgrade to Mavera Compact');
-    expect(first.html).toContain('23,960 tokens a month for AI videos and images');
+    expect(first.html).toContain('10,000 tokens a month for AI videos and images');
     expect(first.html).toContain('href="https://social.mavera.ai/billing"');
     d.reservations.rows[0]!['charged'] = 10;
     await maybeSendContentAlert(d, 'a1', now);

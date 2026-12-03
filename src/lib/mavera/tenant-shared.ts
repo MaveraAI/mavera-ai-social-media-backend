@@ -44,9 +44,9 @@ export const TOKENS_PER_IMAGE = 106;
 export const TOKENS_PER_VIDEO_SECOND = 40;
 /** The length a video is counted at when nothing says otherwise (also the estimate for a managed video's request). */
 export const DEFAULT_VIDEO_SECONDS = 8;
-/** Tokens a month for each plan on mavera.ai/pricing (Socials £149 = 5,960; both Compact options 23,960). */
+/** Tokens a month for each plan on mavera.ai/pricing (Socials £149 = 5,960; Compact Starter 10,000; Compact Professional 25,000). */
 export const PLAN_MONTHLY_TOKENS: Record<string, number> = {
-  socials: 5960, solo: 0, solo_socials: 5960, growth_team: 5960, compact: 23960, compact_starter: 23960, compact_professional: 23960,
+  socials: 5960, solo: 0, solo_socials: 5960, growth_team: 5960, compact: 10000, compact_starter: 10000, compact_professional: 25000,
 };
 /** A business's tokens a month: what the agency set, else its plan's (a cancelled plan has none). */
 export function tokenAllowance(account: { monthly_tokens?: number | null | undefined; plan?: string | null | undefined; subscription_status?: string | null | undefined }) {
