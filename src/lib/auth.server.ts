@@ -10,6 +10,7 @@ import { AccountDeletionBlocked, hasPendingInvitation, leaveAllAccounts } from '
 import { sendMail } from '@/lib/mail.server';
 import { onboardingViaN8n, sendOnboardingEmail } from '@/lib/onboarding-mail.server';
 import { customWelcome } from '@/lib/custom-welcome.server';
+import { processBillingDeletions } from '@/lib/api/account-deleted.server';
 import { accountDeletedEmail, confirmEmail, resetPasswordEmail, welcomeEmail, type WelcomeInfo } from '@/lib/email-template.server';
 import { cookieSameSite, frontendOrigins, primaryFrontendUrl } from '@/config';
 
@@ -101,6 +102,8 @@ export const auth = betterAuth({
         }
       },
       afterDelete: async (user) => {
+        // A business that was theirs alone is deleted with the login: billing cancels its plan (retried if it fails).
+        void collections().then((db) => processBillingDeletions(db)).catch(() => undefined);
         await sendMail({ to: user.email, ...accountDeletedEmail(user.name) }).catch(() => false);
       },
     },

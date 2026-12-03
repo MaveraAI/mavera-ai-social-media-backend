@@ -43,6 +43,12 @@ export type SubAccountDoc = {
   onboarding?: OnboardingAnswers;
   /** Videos are made by our production team instead of the content service. On unless an agency admin sets false. */
   managed_videos?: boolean;
+  /**
+   * Set when the business's last person deleted their login: the plan is cancelled with Mavera billing, the Stripe
+   * customer link is dropped (kept in former_stripe_customer_id) and its business ID is no longer held for a new sign-up.
+   */
+  deleted_at?: Date | null;
+  former_stripe_customer_id?: string | null;
 };
 export type OnboardingAnswers = {
   agent_name?: string; website?: string; description?: string; audience?: string;
@@ -134,6 +140,22 @@ export type IdempotencyDoc = { key: string; request_hash: string; state: 'pendin
 export type UsedTokenDoc = { _id: string; expires_at: Date };
 /** Fixed-window request counters for the public API (expire automatically). */
 export type RateLimitDoc = { _id: string; count: number; expires_at: Date };
+/**
+ * A deleted business to report to Mavera billing (account-deleted), which cancels its Stripe subscription. Saved in
+ * the same transaction as the deletion and retried until billing confirms, so no subscription keeps charging.
+ */
+export type BillingDeletionDoc = {
+  /** The business (sub-account) ID: one report per business. */
+  id: string;
+  stripe_customer_id: string | null;
+  email: string | null;
+  created_at: Date;
+  attempts: number;
+  next_attempt_at: Date;
+  done_at: Date | null;
+  last_error: string | null;
+  result?: unknown;
+};
 
 export type Collections = {
   agencies: Collection<AgencyDoc>;
@@ -150,6 +172,7 @@ export type Collections = {
   usedTokens: Collection<UsedTokenDoc>;
   productions: Collection<ProductionDoc>;
   tokenCharges: Collection<TokenChargeDoc>;
+  billingDeletions: Collection<BillingDeletionDoc>;
 };
 
 type MongoState = { client: MongoClient; db: Db; indexes?: Promise<void> | undefined; connecting?: Promise<void> | undefined };
@@ -186,6 +209,7 @@ function collectionsFor(db: Db): Collections {
     usedTokens: db.collection<UsedTokenDoc>('redirect_token_uses'),
     productions: db.collection<ProductionDoc>('video_productions'),
     tokenCharges: db.collection<TokenChargeDoc>('token_charges'),
+    billingDeletions: db.collection<BillingDeletionDoc>('billing_deletions'),
   };
 }
 
@@ -217,6 +241,8 @@ async function ensureIndexes(c: Collections) {
     c.productions.createIndex({ status: 1, due_at: 1 }),
     c.tokenCharges.createIndex({ id: 1 }, { unique: true }),
     c.tokenCharges.createIndex({ sub_account_id: 1, month_key: 1 }),
+    c.billingDeletions.createIndex({ id: 1 }, { unique: true }),
+    c.billingDeletions.createIndex({ done_at: 1, next_attempt_at: 1 }),
     c.subAccounts.createIndex({ stripe_customer_id: 1 }, { unique: true, partialFilterExpression: { stripe_customer_id: { $type: 'string' } } }),
   ]);
 }

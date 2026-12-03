@@ -210,20 +210,27 @@ export async function billingSession(ctx: AuthContext, input: unknown, env: Reco
     link.searchParams.set('client_reference_id', data.account_id);
     return { url: link.toString(), mode: 'payment_link' };
   };
-  if (!doc?.stripe_customer_id) return buy();
+  // A business on an active plan never goes to a payment link (it would pay twice): always the portal, found by its
+  // Stripe customer or, when that isn't linked here yet, by the business and the admin's email.
+  const subscribed = !!doc?.plan && doc.subscription_status !== 'cancelled' && !doc.deleted_at;
+  if (!doc?.stripe_customer_id && !subscribed) return buy();
   const secret = env['SM_API_SECRET'];
   if (!secret) throw new Error('Billing is not configured');
+  const who = doc?.stripe_customer_id
+    ? { stripe_customer_id: doc.stripe_customer_id }
+    : { business_id: data.account_id, ...(ctx.user.email ? { email: ctx.user.email.toLowerCase() } : {}) };
   const res = await fetch('https://mavera.app.n8n.cloud/webhook/billing/session', {
     method: 'POST',
     headers: { 'x-sm-secret': secret, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ stripe_customer_id: doc.stripe_customer_id, ...(data.plan ? { plan: data.plan } : {}), return_url: `${primaryFrontendUrl()}/billing` }),
+    body: JSON.stringify({ ...who, ...(data.plan ? { plan: data.plan } : {}), return_url: `${primaryFrontendUrl()}/billing` }),
     signal: AbortSignal.timeout(20_000),
   }).catch(() => { throw new Error('Could not open billing. Please try again.'); });
   const body = await res.json().catch(() => ({})) as { ok?: boolean; url?: string; mode?: string; already_on_plan?: boolean; code?: string };
+  // Billing has no live subscription for them (e.g. cancelled), so buying is right.
   if (res.status === 409 && body.code === 'no_active_subscription') return buy();
   if (!res.ok || body.ok === false || !body.url || !/^https:\/\/\S+$/i.test(body.url)) {
-    console.error('[billing] Could not open the billing portal', { status: res.status, code: body.code, accountId: data.account_id });
-    throw new Error('Could not open billing. Please try again.');
+    console.error('[billing] Could not open the billing portal', { status: res.status, code: body.code, accountId: data.account_id, linked: !!doc?.stripe_customer_id });
+    throw new Error(doc?.stripe_customer_id ? 'Could not open billing. Please try again.' : "Your plan is active, but we couldn't open its billing. Please try again, or contact us to change your plan.");
   }
   return { url: body.url, mode: body.mode === 'change_plan' ? 'change_plan' : 'manage', ...(body.already_on_plan ? { already_on_plan: true } : {}) };
 }

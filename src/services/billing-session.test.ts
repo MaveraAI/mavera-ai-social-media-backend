@@ -39,6 +39,17 @@ describe('changing plan and managing billing', () => {
     await expect(billingSession(ctx({ stripe_customer_id: null }), { account_id: account.id, plan: 'socials' }, env)).rejects.toThrow(/Contact us/);
   });
 
+  it('never sends a business on an active plan to a payment link, even without a linked Stripe customer', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ ok: true, url: 'https://billing.stripe.com/p/session/z', mode: 'change_plan' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await billingSession(ctx({ stripe_customer_id: null, plan: 'compact_starter', subscription_status: 'active' }), { account_id: account.id, plan: 'growth_team' }, env);
+    expect(r).toEqual({ url: 'https://billing.stripe.com/p/session/z', mode: 'change_plan' });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ business_id: account.id, email: 'owner@bloom.example', plan: 'growth_team', return_url: expect.stringMatching(/\/billing$/) });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ok: false }, { status: 404 })));
+    await expect(billingSession(ctx({ stripe_customer_id: null, plan: 'compact_starter', subscription_status: 'active' }), { account_id: account.id, plan: 'growth_team' }, env)).rejects.toThrow(/Your plan is active/);
+  });
+
   it('is only for the business admins', async () => {
     const c = ctx();
     (c.db as any).subAccountMemberships = { findOne: async (f: Doc) => (f['role'] === 'admin' ? null : { role: 'member' }) };
