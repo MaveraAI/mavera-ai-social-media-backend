@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Collections } from '@/lib/db/mongo.server';
 import { monthKey } from './tenant-shared';
 import { AccountDeletionBlocked, accountForClient, hasPendingInvitation, imagesUsed, acceptInvitationFor, changeMemberAccess, leaveAllAccounts, requireAgency, reserveVideos, visibleAccounts } from './tenant.server';
+import { reservationTokens } from './tokens.server';
 
 // Minimal in-memory stand-in for the MongoDB collections used by tenant.server.
 type Doc = Record<string, any>;
@@ -84,6 +85,15 @@ describe('monthly token reservations', () => {
     const d = db({ subAccountMemberships: [member('member')], reservations: used(10) });
     await expect(reserveVideos(d, tx, 'me', account.id, 2, 3, { videoSeconds: 30 })).resolves.toEqual(expect.any(String));
     expect(d.reservations.rows.at(-1)).toMatchObject({ charged: 2, images: 3, video_seconds: 30 });
+  });
+  it("prices AI videos at the agents' rate a second and counts them at it", async () => {
+    // 50 images = 5,300 used; 660 left. One 30 s video: 600 at 20 a second (12 agents), 1,800 at 60 (36 agents).
+    const d = db({ subAccountMemberships: [member('member')], reservations: used(50) });
+    await expect(reserveVideos(d, tx, 'me', account.id, 1, 0, { videoSeconds: 30, videoRate: 60 })).rejects.toThrow('needs 1,800 tokens');
+    await expect(reserveVideos(d, tx, 'me', account.id, 1, 0, { videoSeconds: 30, videoRate: 20 })).resolves.toEqual(expect.any(String));
+    expect(d.reservations.rows.at(-1)).toMatchObject({ video_seconds: 30, video_rate: 20 });
+    expect(reservationTokens({ charged: 1, state: 'accepted', video_seconds: 30, video_rate: 20 })).toBe(600);
+    expect(reservationTokens({ charged: 1, state: 'accepted', video_seconds: 30 })).toBe(1200);
   });
   it('rejects a request that needs more tokens than are left', async () => {
     // 50 images = 5,300 tokens used; 660 left. Ten images need 1,060.

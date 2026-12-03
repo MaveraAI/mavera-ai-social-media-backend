@@ -85,8 +85,10 @@ export type VideoReservationDoc = {
   images?: number;
   /** Set when the campaign finishes: images actually created. Failed images are given back. */
   images_charged?: number;
-  /** AI videos' length: each charged video costs 40 tokens a second. Missing for managed videos (charged when marked ready) and older rows. */
+  /** AI videos' length: each charged video costs `video_rate` tokens a second. Missing for managed videos (charged when marked ready) and older rows. */
   video_seconds?: number;
+  /** Video tokens a second (20, 40 or 60, by the agents chosen); 40 when missing. */
+  video_rate?: number;
   job_id: string | null;
   state: ReservationState;
   /** "revise" when the video was used by editing or regenerating a post (post_id says which). */

@@ -40,7 +40,7 @@ export type ProductionTask = ProductionView & {
   notification: ProductionNotification | null;
   /** Each finished video's length in seconds (null where it isn't known yet). */
   video_durations: (number | null)[];
-  /** Tokens taken for each video when it was marked ready (40 a second); null until then. */
+  /** Tokens taken for each video when it was marked ready (the agents' rate a second); null until then. */
   token_charges: { index: number; seconds: number; tokens: number }[] | null;
 };
 
@@ -49,6 +49,8 @@ export type ProductionRequest = {
   images: number; videos: number; platforms: string[];
   start_date: string | null; plan_days: number | null; image_aspect_ratio: string | null;
   video_seconds: number | null; video_provider: string | null;
+  /** AI agents chosen (12, 24 or 36): sets the video's tokens a second. Missing on older requests (24). */
+  agents?: number | null;
   references: { name: string; url: string; note?: string | undefined }[];
   plan: { focus: string; calendar: { date: string; post_type: string; media: string; topic?: string | undefined; platforms?: string[] | undefined }[] } | null;
   requester_name: string | null; requester_email: string | null;
