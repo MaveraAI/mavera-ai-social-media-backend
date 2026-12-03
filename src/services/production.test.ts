@@ -173,7 +173,7 @@ describe("the production team's page", () => {
     expect(sm).toHaveBeenCalledWith('sm/post/attach-video', expect.objectContaining({ body: { post_id: 'job_7_new_p01', video_url: 'https://files.example/latte.mp4' } }));
     expect(t).toMatchObject({ status: 'ready', video_urls: ['https://files.example/latte.mp4'] });
     expect(t.stages.every((s) => s.progress === 100)).toBe(true);
-    expect(sent.map((m) => m.to)).toEqual(['owner@bloom.example']);
+    expect(sent.map((m) => m.to)).toEqual(['owner@bloom.example', 'maverick@mavera.ai']);
     expect(sent[0]!.subject).toBe('Your video is ready');
   });
 
@@ -184,8 +184,10 @@ describe("the production team's page", () => {
     expect((await readyEmailDraft(c, production().id)).from).toBe('Mavera Studio <aiproducer@mavera.ai>');
     sm.mockImplementation(async (path: string) => path.startsWith('sm/job?') ? { posts: [{ post_id: 'job_7_new_p01', type: 'video', status: 'in_production' }] } : { ok: true });
     const t = await markReady(c, production().id, { video_urls: ['https://files.example/latte.mp4'] });
-    expect(studio.sent.map((m) => m.to)).toEqual(['owner@bloom.example']);
+    // The customer, then a copy for maverick@mavera.ai (like CC).
+    expect(studio.sent.map((m) => m.to)).toEqual(['owner@bloom.example', 'maverick@mavera.ai']);
     expect(studio.sent[0]!.subject).toBe('Your video is ready');
+    expect(studio.sent[1]!.html).toBe(studio.sent[0]!.html);
     expect(sent).toHaveLength(0);
     expect(t.notification).toMatchObject({ to: ['owner@bloom.example'], failed: [] });
   });
