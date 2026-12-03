@@ -2,7 +2,7 @@
 // our production team delivered (token_charges, written once per video at Mark Ready).
 import type { ClientSession } from 'mongodb';
 import type { Collections, TokenChargeDoc, VideoReservationDoc } from '@/lib/db/mongo.server';
-import { TOKENS_PER_IMAGE, formatTokens, remaining, tokenAllowance, videoTokens, type TokenCharge, type TokenUsage } from '@/lib/mavera/tenant-shared';
+import { TOKENS_PER_IMAGE, formatTokens, tokenAllowance, videoTokens, type TokenCharge, type TokenUsage } from '@/lib/mavera/tenant-shared';
 
 type ReservationRow = Pick<VideoReservationDoc, 'charged' | 'state'> & Partial<Pick<VideoReservationDoc, 'images' | 'images_charged' | 'video_seconds' | 'kind' | 'created_at'>>;
 
@@ -36,11 +36,12 @@ export function summarise(allowance: number, rows: ReservationRow[], charges: (P
   const videos = charges.filter((c) => c.kind !== 'adjustment');
   // Adjustments store tokens taken, like every charge: adding 1,000 tokens is -1,000.
   const added = adjustments.reduce((n, c) => n - c.tokens, 0);
-  // The monthly total stays the same: tokens the Mavera team adds come off what's been used (6,462 used + 2,000
-  // added = 4,462 used of 10,000), and tokens removed count as used. Never below 0.
+  // Used and the monthly total stay as they are (4,548 / 5,960); tokens the Mavera team adds are a bonus on top of
+  // what's left (1,412 left + 2 bonus), spent once the plan's tokens run out. Tokens removed come off what's left.
   const limit = allowance;
-  const spent = rows.reduce((n, r) => n + reservationTokens(r), 0) + videos.reduce((n, c) => n + c.tokens, 0);
-  const used = Math.max(0, spent - added);
+  const used = rows.reduce((n, r) => n + reservationTokens(r), 0) + videos.reduce((n, c) => n + c.tokens, 0);
+  const available = Math.max(0, allowance + added - used);
+  const planLeft = Math.min(Math.max(0, allowance - used), available);
   const history: (TokenCharge & { t: number })[] = [
     ...rows.filter((r) => reservationTokens(r) > 0).map((r) => {
       const at = r.created_at ?? new Date(0);
@@ -50,7 +51,7 @@ export function summarise(allowance: number, rows: ReservationRow[], charges: (P
     ...videos.map((c) => ({ at: c.created_at.toISOString(), t: c.created_at.getTime(), label: c.label, tokens: c.tokens })),
   ];
   return {
-    limit, used, remaining: remaining(limit, used), allowance, added,
+    limit, used, remaining: available, bonus: available - planLeft, allowance, added,
     images: rows.reduce((n, r) => n + reservationImages(r), 0),
     videos: rows.reduce((n, r) => n + (r.state === 'released' || !r.video_seconds ? 0 : r.charged), 0) + videos.length,
     video_seconds: rows.reduce((n, r) => n + reservationVideoSeconds(r), 0) + videos.reduce((n, c) => n + (c.seconds ?? 0), 0),

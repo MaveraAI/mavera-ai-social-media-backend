@@ -12,8 +12,10 @@ export type ContentUse = { month: string; tokens: { used: number; limit: number 
 /** This month's tokens used against the allowance, and the highest threshold reached. */
 export async function contentUse(db: Collections, account: SubAccountDoc, now = new Date()): Promise<ContentUse> {
   const month = monthKey(now, account.timezone);
-  const { used, limit } = await tokenUsage(db, account, month);
-  const pct = limit > 0 ? used / limit : 0;
+  const { used, limit, remaining, added = 0 } = await tokenUsage(db, account, month);
+  // Bonus tokens the Mavera team added count too: 80% and 100% of everything this business has this month.
+  const total = Math.max(0, limit + added);
+  const pct = total > 0 ? (total - remaining) / total : 0;
   return { month, tokens: { used, limit }, level: pct >= 1 ? 100 : pct >= 0.8 ? 80 : 0 };
 }
 

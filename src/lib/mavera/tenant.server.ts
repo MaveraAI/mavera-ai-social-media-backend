@@ -104,7 +104,7 @@ export async function reserveVideos(c: Collections, tx: Tx, userId: string, subI
     const month = monthKey(new Date(), account.timezone);
     const tokens = await tokenUsage(c, account, month, session);
     const needed = requestTokens(images, count, seconds);
-    if (needed > 0 && tokens.used + needed > tokens.limit) throw new Error(notEnoughTokens(needed, tokens.remaining));
+    if (needed > 0 && needed > tokens.remaining) throw new Error(notEnoughTokens(needed, tokens.remaining));
     const id = crypto.randomUUID();
     await c.reservations.insertOne(
       { id, sub_account_id: subId, user_id: userId, month_key: month, requested: count, charged: count, images, ...(count > 0 && !opts.managed ? { video_seconds: seconds } : {}), job_id: null, state: 'reserved', created_at: new Date() },

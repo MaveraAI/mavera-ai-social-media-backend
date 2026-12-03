@@ -14,18 +14,21 @@ describe('token usage', () => {
     ]);
     expect(t).toMatchObject({ images: 7, videos: 3, video_seconds: 151, used: 742 + 320 + 5720, limit: 23960, added: 0 });
   });
-  it('takes tokens the Mavera team adds off what was used, and counts tokens removed as used; the total stays', () => {
+  it('keeps used and the total as they are, and shows tokens the Mavera team adds as a bonus', () => {
     const t = summarise(5960, [{ charged: 0, images: 10, state: 'done', created_at: at }], [
       { kind: 'adjustment', tokens: -2000, seconds: null, label: '2,000 tokens added by the Mavera team', created_at: at },
       { kind: 'adjustment', tokens: 500, seconds: null, label: '500 tokens removed by the Mavera team', created_at: at },
     ]);
-    expect(t).toMatchObject({ allowance: 5960, added: 1500, limit: 5960, used: 0, remaining: 5960, videos: 0 });
-    // Nouha: 10,000 a month, 6,462 used, 2,000 added = 4,462 used and 5,538 left.
-    const nouha = summarise(10000, [{ charged: 0, images: 61, state: 'done', created_at: at }], [{ kind: 'adjustment', tokens: -2000, seconds: null, label: 'x', created_at: at }]);
-    expect(nouha).toMatchObject({ limit: 10000, used: 6466 - 2000, remaining: 10000 - 4466 });
-    expect(summarise(10000, [{ charged: 0, images: 10, state: 'done', created_at: at }], [{ kind: 'adjustment', tokens: 500, seconds: null, label: 'x', created_at: at }])).toMatchObject({ limit: 10000, used: 1560, remaining: 8440 });
+    expect(t).toMatchObject({ allowance: 5960, added: 1500, limit: 5960, used: 1060, remaining: 4900 + 1500, bonus: 1500, videos: 0 });
+    // 4,548 of 5,960 used, 2 added: still 4,548 / 5,960, with 1,412 left + 2 bonus.
+    const two = summarise(5960, [{ charged: 1, images: 0, video_seconds: 113.7, state: 'done', created_at: at }, { charged: 0, images: 0, state: 'done', created_at: at }], [{ kind: 'adjustment', tokens: -2, seconds: null, label: 'x', created_at: at }]);
+    expect(two).toMatchObject({ used: 4520, limit: 5960, remaining: 1440 + 2, bonus: 2 });
+    // The bonus is spent once the plan's tokens run out.
+    expect(summarise(1000, [{ charged: 0, images: 10, state: 'done', created_at: at }], [{ kind: 'adjustment', tokens: -500, seconds: null, label: 'x', created_at: at }])).toMatchObject({ used: 1060, limit: 1000, remaining: 440, bonus: 440 });
+    // Tokens removed come off what's left.
+    expect(summarise(10000, [{ charged: 0, images: 10, state: 'done', created_at: at }], [{ kind: 'adjustment', tokens: 500, seconds: null, label: 'x', created_at: at }])).toMatchObject({ limit: 10000, used: 1060, remaining: 8440, bonus: 0 });
     expect(t.history.map((h) => h.tokens)).toEqual(expect.arrayContaining([1060]));
     expect(t.history.some((h) => /Mavera team/.test(h.label))).toBe(false);
-    expect(summarise(100, [], [{ kind: 'adjustment', tokens: 500, seconds: null, label: 'x', created_at: at }])).toMatchObject({ limit: 100, used: 500, remaining: 0 });
+    expect(summarise(100, [], [{ kind: 'adjustment', tokens: 500, seconds: null, label: 'x', created_at: at }])).toMatchObject({ limit: 100, used: 0, remaining: 0, bonus: 0 });
   });
 });
