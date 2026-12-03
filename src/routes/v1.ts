@@ -104,6 +104,9 @@ v1.get('/productions', async (c) => c.json(await production.listProductions(c.va
 // { stage, progress (0-100) }
 v1.post('/productions/:id/stage', async (c) => c.json(await production.updateStage(c.var.auth, c.req.param('id'), await readJson(c))));
 // { percent } -> the team's upload progress, shown live to the customer
+// { index, video_url } -> keeps a finished video on the request (survives a refresh); DELETE removes it
+v1.post('/productions/:id/video', async (c) => c.json(await production.saveVideo(c.var.auth, c.req.param('id'), await readJson(c))));
+v1.delete('/productions/:id/video/:index', async (c) => c.json(await production.removeVideo(c.var.auth, c.req.param('id'), c.req.param('index'))));
 v1.post('/productions/:id/upload-progress', async (c) => c.json(await production.reportUploadProgress(c.var.auth, c.req.param('id'), await readJson(c))));
 // { index, mime_type? } -> { upload_url, method, headers, video_url }: the browser uploads the finished video straight to storage
 v1.post('/productions/:id/upload-url', async (c) => c.json(await production.videoUploadUrl(c.var.auth, c.req.param('id'), await readJson(c))));

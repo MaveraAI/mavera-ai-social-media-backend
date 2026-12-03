@@ -193,6 +193,36 @@ export async function productionStatus(ctx: AuthContext, jobId: string) {
   return { production: toView(doc) };
 }
 
+const savedVideoSchema = z.object({
+  index: z.number().int().min(0).max(4),
+  video_url: z.string().trim().max(2000).regex(/^https:\/\/\S+$/i, 'Use an https link to the finished video'),
+});
+const videoIndexSchema = z.coerce.number().int().min(0).max(4);
+
+/**
+ * Keeps a finished video on the request as soon as it's uploaded (or its link added), so it survives a refresh, a
+ * closed tab or another team member picking it up. Nothing reaches the customer until Mark Ready.
+ */
+export async function saveVideo(ctx: AuthContext, id: string, input: unknown) {
+  const data = validate(savedVideoSchema)(input);
+  const doc = await taskFor(ctx, id);
+  if (doc.status === 'ready') throw new Error('This video is already ready');
+  if (data.index >= doc.videos) throw new Error('This request has fewer videos');
+  const video_urls = Array.from({ length: doc.videos }, (_, i) => (i === data.index ? data.video_url : doc.video_urls[i] ?? ''));
+  await ctx.db.productions.updateOne({ id: doc.id }, { $set: { video_urls, updated_at: new Date() } });
+  return toTask({ ...doc, video_urls });
+}
+
+/** Removes a saved video before it's marked ready, so another one can be uploaded in its place. */
+export async function removeVideo(ctx: AuthContext, id: string, index: unknown) {
+  const i = validate(videoIndexSchema)(index);
+  const doc = await taskFor(ctx, id);
+  if (doc.status === 'ready') throw new Error('This video is already with the customer, so it can no longer be removed here');
+  const video_urls = Array.from({ length: doc.videos }, (_, j) => (j === i ? '' : doc.video_urls[j] ?? ''));
+  await ctx.db.productions.updateOne({ id: doc.id }, { $set: { video_urls, upload: null, updated_at: new Date() } });
+  return toTask({ ...doc, video_urls, upload: null });
+}
+
 /** The team's browser reports how far the finished video's upload has got, so the customer sees it live. */
 export async function reportUploadProgress(ctx: AuthContext, id: string, input: unknown) {
   const data = validate(uploadProgressSchema)(input);
