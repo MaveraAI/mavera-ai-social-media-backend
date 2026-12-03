@@ -11,7 +11,7 @@ describe('branded emails', () => {
     expect(m.html).not.toContain('API Test Brand');
     expect(m.html).not.toContain('Your brand');
     expect(m.html).toContain('What you get');
-    expect(m.html).toContain('5,960 tokens per month for social');
+    expect(m.html).toContain('5,960 tokens per month for social (an AI image is 106 tokens, a video 40 tokens a second)');
     expect(m.html).toContain('href="https://api.example/reset/abc?callbackURL=x"');
     expect(m.html).toContain('src="https://mavera.ai/logo.png"');
     expect(m.html).toContain('activate the supercharged version of you.');

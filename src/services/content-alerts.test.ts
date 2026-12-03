@@ -28,25 +28,26 @@ function db(videos: number, images: number, plan = 'socials') {
 describe('content allowance emails', () => {
   beforeEach(() => sendMail.mockClear());
 
-  // Socials: 5,960 tokens. Images are 40 tokens; these AI videos are 8 seconds (320 tokens).
+  // Socials: 5,960 tokens. Images are 106 tokens; these AI videos are 8 seconds (320 tokens).
   it('works out the highest threshold of tokens reached', async () => {
-    const d = db(5, 80);
-    expect(await contentUse(d, d.subAccounts.rows[0] as never, now)).toMatchObject({ tokens: { used: 4800, limit: 5960 }, level: 80 });
-    const full = db(10, 70);
+    const d = db(5, 30);
+    expect(await contentUse(d, d.subAccounts.rows[0] as never, now)).toMatchObject({ tokens: { used: 4780, limit: 5960 }, level: 80 });
+    const full = db(10, 30);
     expect((await contentUse(full, full.subAccounts.rows[0] as never, now)).level).toBe(100);
     const low = db(2, 5);
     expect((await contentUse(low, low.subAccounts.rows[0] as never, now)).level).toBe(0);
   });
 
   it('emails the admins once at 80% and once at 100%, pointing to an upgrade', async () => {
-    const d = db(5, 80);
+    const d = db(5, 30);
     await maybeSendContentAlert(d, 'a1', now);
     await maybeSendContentAlert(d, 'a1', now);
     expect(sendMail).toHaveBeenCalledTimes(1);
     const first = sendMail.mock.calls[0]![0];
     expect(first.to).toBe('owner@bloom.example');
     expect(first.subject).toBe("Bloom Cafe has used 80% of this month's tokens");
-    expect(first.html).toContain('4,800 of 5,960 tokens');
+    expect(first.html).toContain('4,780 of 5,960 tokens');
+    expect(first.html).toContain('an AI image is 106 tokens');
     expect(first.html).toContain('Upgrade to Mavera Compact');
     expect(first.html).toContain('23,960 tokens a month for AI videos and images');
     expect(first.html).toContain('href="https://social.mavera.ai/billing"');

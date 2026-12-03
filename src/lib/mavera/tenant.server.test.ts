@@ -78,7 +78,7 @@ describe('server-side sub-account permissions', () => {
 
 describe('monthly token reservations', () => {
   const thisMonth = monthKey(new Date(), 'Europe/London');
-  // Socials: 5,960 tokens a month. An image is 40 tokens; an AI video 40 a second.
+  // Socials: 5,960 tokens a month. An image is 106 tokens; an AI video 40 a second.
   const used = (images: number, state = 'done') => [{ id: 'r1', sub_account_id: account.id, user_id: 'me', month_key: thisMonth, requested: 0, charged: 0, images, job_id: 'job-1', state, created_at: new Date() }];
   it('reserves a request within the tokens left and saves the AI video length', async () => {
     const d = db({ subAccountMemberships: [member('member')], reservations: used(10) });
@@ -86,13 +86,13 @@ describe('monthly token reservations', () => {
     expect(d.reservations.rows.at(-1)).toMatchObject({ charged: 2, images: 3, video_seconds: 30 });
   });
   it('rejects a request that needs more tokens than are left', async () => {
-    // 140 images = 5,600 tokens used; 360 left. Ten images need 400.
-    await expect(reserveVideos(db({ subAccountMemberships: [member('member')], reservations: used(140) }), tx, 'me', account.id, 0, 10))
-      .rejects.toThrow('Not enough tokens: this needs 400 tokens and 360 are left this month.');
-    await expect(reserveVideos(db({ subAccountMemberships: [member('member')], reservations: used(140) }), tx, 'me', account.id, 0, 9)).resolves.toEqual(expect.any(String));
+    // 50 images = 5,300 tokens used; 660 left. Ten images need 1,060.
+    await expect(reserveVideos(db({ subAccountMemberships: [member('member')], reservations: used(50) }), tx, 'me', account.id, 0, 10))
+      .rejects.toThrow('Not enough tokens: this needs 1,060 tokens and 660 are left this month.');
+    await expect(reserveVideos(db({ subAccountMemberships: [member('member')], reservations: used(50) }), tx, 'me', account.id, 0, 6)).resolves.toEqual(expect.any(String));
   });
   it('checks a managed video at its length but charges it later, when it is marked ready', async () => {
-    const d = db({ subAccountMemberships: [member('member')], reservations: used(140) });
+    const d = db({ subAccountMemberships: [member('member')], reservations: used(50) });
     await expect(reserveVideos(d, tx, 'me', account.id, 1, 0, { videoSeconds: 30, managed: true })).rejects.toThrow('needs 1,200 tokens');
     await expect(reserveVideos(d, tx, 'me', account.id, 1, 0, { videoSeconds: 8, managed: true })).resolves.toEqual(expect.any(String));
     expect(d.reservations.rows.at(-1)!['video_seconds']).toBeUndefined();

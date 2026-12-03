@@ -3,6 +3,7 @@
 // Every value from users (names, brand names) is escaped before it goes into the HTML.
 
 import type { PlanId } from '@/lib/mavera/plans.server';
+import { TOKENS_PER_IMAGE, TOKENS_PER_VIDEO_SECOND } from '@/lib/mavera/tenant-shared';
 
 const VIOLET = '#7B2DE8';
 const INK = '#0e0c12';
@@ -138,7 +139,7 @@ export type WelcomeInfo = {
   name?: string | null; brandName?: string | null;
   /** The plan bought on mavera.ai/pricing; the email says what it includes. Socials when missing. */
   plan?: PlanId;
-  /** Tokens a month for AI images (40 each) and videos (40 a second). */
+  /** Tokens a month for AI images (106 each) and videos (40 a second). */
   tokens?: number;
   voiceMinutes?: number; phoneNumbers?: number; outreach?: number;
 };
@@ -186,7 +187,7 @@ const count = (n: number) => n.toLocaleString('en-GB');
 function allowanceLines(info: WelcomeInfo) {
   const lines: string[] = [];
   if (info.voiceMinutes) lines.push(`${count(info.voiceMinutes)} voice minutes per month`);
-  if (info.tokens) lines.push(`${count(info.tokens)} tokens per month for social (an AI image is 40 tokens, a video 40 tokens a second)`);
+  if (info.tokens) lines.push(`${count(info.tokens)} tokens per month for social (an AI image is ${TOKENS_PER_IMAGE} tokens, a video ${TOKENS_PER_VIDEO_SECOND} tokens a second)`);
   if (info.phoneNumbers) lines.push(info.phoneNumbers === 1 ? '1 UK phone number' : `${info.phoneNumbers} UK phone numbers`);
   if (info.outreach) lines.push(`Outreach to ${count(info.outreach)} people per month`);
   return lines;

@@ -52,7 +52,7 @@ export type PaidPlan = Plan & {
   monthly_outreach_people: number;
   /** Price of each extra Front Desk minute in pence; null while it is still to be decided. */
   extra_minute_pence: number | null;
-  /** Tokens a month for AI images (40 each) and videos (40 a second). */
+  /** Tokens a month for AI images (106 each) and videos (40 a second). */
   monthly_tokens: number;
 };
 

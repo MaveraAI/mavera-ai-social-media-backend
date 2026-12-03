@@ -37,10 +37,10 @@ export const ASSISTANT_NAME_MAX = 40;
 export const DEFAULT_MONTHLY_LIMITS = { videos: 10, images: 30 } as const;
 
 // ---------- Tokens ----------
-// One monthly balance for everything a business creates: an AI image costs 40 tokens, a video 40 tokens a second.
+// One monthly balance for everything a business creates: an AI image costs 106 tokens, a video 40 tokens a second.
 // AI images and videos are taken when they are requested (failed ones are given back); a video our production team
 // makes is taken when it's marked ready, from its actual length.
-export const TOKENS_PER_IMAGE = 40;
+export const TOKENS_PER_IMAGE = 106;
 export const TOKENS_PER_VIDEO_SECOND = 40;
 /** The length a video is counted at when nothing says otherwise (also the estimate for a managed video's request). */
 export const DEFAULT_VIDEO_SECONDS = 8;

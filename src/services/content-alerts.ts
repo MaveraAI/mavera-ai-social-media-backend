@@ -3,7 +3,7 @@
 import type { Collections, SubAccountDoc } from '@/lib/db/mongo.server';
 import { renderEmail } from '@/lib/email-template.server';
 import { sendMail } from '@/lib/mail.server';
-import { PLAN_MONTHLY_TOKENS, formatTokens, isCompactPlan, monthKey } from '@/lib/mavera/tenant-shared';
+import { PLAN_MONTHLY_TOKENS, TOKENS_PER_IMAGE, TOKENS_PER_VIDEO_SECOND, formatTokens, isCompactPlan, monthKey } from '@/lib/mavera/tenant-shared';
 import { tokenUsage } from '@/lib/mavera/tokens.server';
 import { primaryFrontendUrl } from '@/config';
 
@@ -26,7 +26,7 @@ export function contentAlertEmail(name: string, use: ContentUse, plan: string | 
     preheader: compact ? 'Talk to us about more tokens.' : `Need more? Compact Starter includes ${starter} tokens a month.`,
     eyebrow: 'Your tokens this month',
     title: all ? "You've used this month's tokens" : "You've used 80% of this month's tokens",
-    intro: `**${name}** has used **${formatTokens(use.tokens.used)} of ${formatTokens(use.tokens.limit)} tokens** this month (an AI image is 40 tokens, a video 40 tokens a second).${all ? ' New content can be created again when your tokens renew next month.' : ''}`,
+    intro: `**${name}** has used **${formatTokens(use.tokens.used)} of ${formatTokens(use.tokens.limit)} tokens** this month (an AI image is ${TOKENS_PER_IMAGE} tokens, a video ${TOKENS_PER_VIDEO_SECOND} tokens a second).${all ? ' New content can be created again when your tokens renew next month.' : ''}`,
     card: compact
       ? { label: 'Need more?', title: 'Talk to us', subtitle: "You're on Mavera Compact, our biggest plan. We can set up more tokens for you." }
       : { label: 'Need more?', title: 'Upgrade to Mavera Compact', ticks: [`${starter} tokens a month for AI videos and images`, 'AI voice receptionist with 500 minutes', 'Social engagement, outreach and Mavera Chat'] },

@@ -91,7 +91,7 @@ export const imagesUsed = (rows: { images?: number | undefined; images_charged?:
 
 /**
  * reserve_sub_account_videos(): returns the reservation id, or throws when the business hasn't enough tokens left this
- * month. Images cost 40 tokens; AI videos 40 a second of `videoSeconds`. A managed video (made by our team) is
+ * month. Images cost 106 tokens; AI videos 40 a second of `videoSeconds`. A managed video (made by our team) is
  * checked at the length asked for but only charged when it's marked ready, at its actual length.
  */
 export async function reserveVideos(c: Collections, tx: Tx, userId: string, subId: string, count: number, images = 0, opts: { videoSeconds?: number | null; managed?: boolean } = {}) {

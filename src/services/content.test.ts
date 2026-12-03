@@ -87,9 +87,9 @@ describe('editing and regenerating posts', () => {
     const c = ctx();
     const month = new Intl.DateTimeFormat('en', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
     const key = `${month.find((p) => p.type === 'year')?.value}-${month.find((p) => p.type === 'month')?.value}`;
-    c.db.reservations.rows.push({ id: 'r', sub_account_id: 'acc-1', month_key: key, charged: 0, images: 145, state: 'done' });
+    c.db.reservations.rows.push({ id: 'r', sub_account_id: 'acc-1', month_key: key, charged: 0, images: 55, state: 'done' });
     sm.mockImplementation(async () => job([video]));
-    await expect(revisePost(c, { post_id: video.post_id, mode: 'regenerate' })).rejects.toThrow('Not enough tokens: this needs 320 tokens and 160 are left this month.');
+    await expect(revisePost(c, { post_id: video.post_id, mode: 'regenerate' })).rejects.toThrow('Not enough tokens: this needs 320 tokens and 130 are left this month.');
   });
   it('refuses to edit a post that is not ready, and needs a description for edits', async () => {
     const c = ctx();
