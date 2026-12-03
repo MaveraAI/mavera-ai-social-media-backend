@@ -9,6 +9,7 @@ import type { Collections, ProductionDoc } from '@/lib/db/mongo.server';
 import { renderEmail } from '@/lib/email-template.server';
 import { sendMail, type Mail } from '@/lib/mail.server';
 import { onboardingViaN8n, sendOnboardingEmail } from '@/lib/onboarding-mail.server';
+import { CUSTOMER_EMAIL_SENDER, sendCustomerEmail } from '@/lib/customer-mail.server';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
 import { label, validate, type Post } from '@/lib/mavera/sm-shared';
 import { accountById, iso, requireAgency } from '@/lib/mavera/tenant.server';
@@ -312,7 +313,9 @@ async function emailCustomer(db: Collections, doc: ProductionDoc, edited?: { sub
   const mail = readyEmail(doc.business, doc.videos, `${primaryFrontendUrl()}/workspace?job=${encodeURIComponent(doc.job_id)}`, edited);
 
   const sent: string[] = [], failed: string[] = [];
-  for (const address of to) ((await deliver({ to: address, ...mail })) ? sent : failed).push(address);
+  // From aiproducer@mavera.ai ("Mavera Studio") through n8n's Mavera Socials email flow; the usual flow if that fails.
+  const send = async (address: string) => (await sendCustomerEmail({ to: address, subject: mail.subject, html: mail.html })) || deliver({ to: address, ...mail });
+  for (const address of to) ((await send(address)) ? sent : failed).push(address);
   return { sent_at: new Date(), to: sent, failed: to.length ? failed : ['(no customer email on file)'], subject: mail.subject };
 }
 
@@ -321,8 +324,7 @@ export async function readyEmailDraft(ctx: AuthContext, id: string): Promise<Rea
   const doc = await taskFor(ctx, id);
   const { to, first } = await customerRecipients(ctx.db, doc);
   const draft = readyDraft(doc.business, doc.videos, first);
-  // The existing sender: the n8n email flow (Mavera AI, maverick@mavera.ai).
-  const from = 'Mavera AI <maverick@mavera.ai>';
+  const from = CUSTOMER_EMAIL_SENDER;
   return { to, from, ...draft };
 }
 
