@@ -190,9 +190,9 @@ describe("the production team's page", () => {
     fileSeconds.value = 23.2;
     sm.mockImplementation(async (path: string) => path.startsWith('sm/job?') ? { posts: [{ post_id: 'job_7_new_p01', type: 'video', status: 'in_production' }] } : { ok: true });
     const t = await markReady(c, production().id, { video_urls: ['https://files.example/latte.mp4'] });
-    // The file says 23.2 s: 24 seconds (part seconds count) x 40 = 960 tokens.
-    expect(t.token_charges).toEqual([{ index: 0, seconds: 24, tokens: 960 }]);
-    expect(c.db.tokenCharges.rows).toEqual([expect.objectContaining({ id: `video:${production().id}:0`, sub_account_id: 'acc-1', tokens: 960, seconds: 24, source: 'file', label: 'Video delivered (24 s)' })]);
+    // The file says 23.2 s: 23 whole seconds x 40 = 920 tokens.
+    expect(t.token_charges).toEqual([{ index: 0, seconds: 23, tokens: 920 }]);
+    expect(c.db.tokenCharges.rows).toEqual([expect.objectContaining({ id: `video:${production().id}:0`, sub_account_id: 'acc-1', tokens: 920, seconds: 23, source: 'file', label: 'Video delivered (23 s)' })]);
     // Charging again (a retry) never takes the tokens twice.
     await chargeVideos(c.db, production() as never, ['https://files.example/latte.mp4'], []);
     expect(c.db.tokenCharges.rows).toHaveLength(1);
@@ -203,7 +203,7 @@ describe("the production team's page", () => {
     const urls = ['https://files.example/a.webm', 'https://files.example/b.webm'];
     const p = production({ id: 'p2', videos: 2, request: { video_seconds: 30 } });
     const charges = await chargeVideos(c.db, p as never, urls, [15.5, null]);
-    expect(charges).toEqual([{ index: 0, seconds: 16, tokens: 640 }, { index: 1, seconds: 30, tokens: 1200 }]);
+    expect(charges).toEqual([{ index: 0, seconds: 15, tokens: 600 }, { index: 1, seconds: 30, tokens: 1200 }]);
     expect(c.db.tokenCharges.rows.map((r) => r['source'])).toEqual(['browser', 'request']);
   });
 

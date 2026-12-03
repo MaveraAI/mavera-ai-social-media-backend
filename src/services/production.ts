@@ -329,7 +329,7 @@ export async function chargeVideos(db: Collections, doc: ProductionDoc, urls: st
     const [raw, source] = fromFile ? [fromFile, 'file' as const]
       : fromBrowser ? [fromBrowser, 'browser' as const]
         : asked ? [asked, 'request' as const] : [DEFAULT_VIDEO_SECONDS, 'default' as const];
-    const seconds = Math.max(1, Math.ceil(raw));
+    const seconds = Math.max(1, Math.floor(raw));
     const tokens = videoTokens(seconds);
     const name = urls.length > 1 ? `Video ${index + 1}` : 'Video';
     await db.tokenCharges.updateOne({ id }, {
