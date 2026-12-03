@@ -70,6 +70,8 @@ export type TokenCharge = { at: string; label: string; tokens: number };
 export type TokenUsage = {
   limit: number; used: number; remaining: number; images: number; videos?: number; video_seconds: number; history: TokenCharge[];
   allowance?: number; added?: number;
+  /** Part of `remaining` that is bonus: tokens the Mavera team added, still unspent. `remaining - bonus` is left of the plan. */
+  bonus?: number;
 };
 /** Largest single change an agency admin can make to a business's tokens this month. */
 export const MAX_TOKEN_ADJUSTMENT = 1_000_000;
