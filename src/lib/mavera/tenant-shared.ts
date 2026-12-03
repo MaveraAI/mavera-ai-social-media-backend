@@ -54,8 +54,8 @@ export function tokenAllowance(account: { monthly_tokens?: number | null | undef
   if (account.subscription_status === 'cancelled') return 0;
   return PLAN_MONTHLY_TOKENS[account.plan ?? 'socials'] ?? PLAN_MONTHLY_TOKENS['socials']!;
 }
-/** Tokens for a video of this length (part seconds count as a whole second). */
-export const videoTokens = (seconds: number) => Math.ceil(Math.max(0, seconds)) * TOKENS_PER_VIDEO_SECOND;
+/** Tokens for a video of this length, in whole seconds (part of a second is not counted: 79.2 s is 79 s). */
+export const videoTokens = (seconds: number) => Math.floor(Math.max(0, seconds)) * TOKENS_PER_VIDEO_SECOND;
 /** Tokens a request needs: images now, videos at their length. */
 export const requestTokens = (images: number, videos: number, seconds: number | null | undefined) =>
   images * TOKENS_PER_IMAGE + videos * videoTokens(seconds ?? DEFAULT_VIDEO_SECONDS);
