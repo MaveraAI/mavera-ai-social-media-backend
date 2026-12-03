@@ -13,6 +13,8 @@ import { CUSTOMER_EMAIL_SENDER, sendCustomerEmail } from '@/lib/customer-mail.se
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
 import { label, validate, type Post } from '@/lib/mavera/sm-shared';
 import { accountById, iso, requireAgency } from '@/lib/mavera/tenant.server';
+import { DEFAULT_VIDEO_SECONDS, monthKey, videoTokens } from '@/lib/mavera/tenant-shared';
+import { videoDuration } from '@/lib/video-duration.server';
 import {
   PRODUCTION_HOURS, freshStages, uploadProgressSchema, managedVideosSchema, productionReadySchema, stageUpdateSchema,
   type ProductionRequest, type ProductionTask, type ProductionView, type ReadyEmailDraft,
@@ -50,6 +52,8 @@ export function toTask(doc: ProductionDoc): ProductionTask {
     ...toView(doc), client_id: doc.client_id, business: doc.business, brief: doc.brief, direction: doc.direction,
     platforms: doc.platforms, requested_by: doc.requested_by, video_urls: doc.video_urls, request: doc.request ?? null,
     notification: doc.notification ? { sent_at: iso(doc.notification.sent_at)!, to: doc.notification.to, failed: doc.notification.failed, subject: doc.notification.subject } : null,
+    video_durations: Array.from({ length: doc.videos }, (_, i) => doc.video_durations?.[i] ?? null),
+    token_charges: doc.token_charges ?? null,
   };
 }
 
@@ -196,6 +200,8 @@ export async function productionStatus(ctx: AuthContext, jobId: string) {
 const savedVideoSchema = z.object({
   index: z.number().int().min(0).max(4),
   video_url: z.string().trim().max(2000).regex(/^https:\/\/\S+$/i, 'Use an https link to the finished video'),
+  /** The video's length in seconds as the team's browser read it. */
+  duration: z.number().min(0).max(6 * 3600).nullable().optional(),
 });
 const videoIndexSchema = z.coerce.number().int().min(0).max(4);
 
@@ -209,8 +215,9 @@ export async function saveVideo(ctx: AuthContext, id: string, input: unknown) {
   if (doc.status === 'ready') throw new Error('This video is already ready');
   if (data.index >= doc.videos) throw new Error('This request has fewer videos');
   const video_urls = Array.from({ length: doc.videos }, (_, i) => (i === data.index ? data.video_url : doc.video_urls[i] ?? ''));
-  await ctx.db.productions.updateOne({ id: doc.id }, { $set: { video_urls, updated_at: new Date() } });
-  return toTask({ ...doc, video_urls });
+  const video_durations = Array.from({ length: doc.videos }, (_, i) => (i === data.index ? data.duration ?? null : doc.video_durations?.[i] ?? null));
+  await ctx.db.productions.updateOne({ id: doc.id }, { $set: { video_urls, video_durations, updated_at: new Date() } });
+  return toTask({ ...doc, video_urls, video_durations });
 }
 
 /** Removes a saved video before it's marked ready, so another one can be uploaded in its place. */
@@ -219,8 +226,9 @@ export async function removeVideo(ctx: AuthContext, id: string, index: unknown) 
   const doc = await taskFor(ctx, id);
   if (doc.status === 'ready') throw new Error('This video is already with the customer, so it can no longer be removed here');
   const video_urls = Array.from({ length: doc.videos }, (_, j) => (j === i ? '' : doc.video_urls[j] ?? ''));
-  await ctx.db.productions.updateOne({ id: doc.id }, { $set: { video_urls, upload: null, updated_at: new Date() } });
-  return toTask({ ...doc, video_urls, upload: null });
+  const video_durations = Array.from({ length: doc.videos }, (_, j) => (j === i ? null : doc.video_durations?.[j] ?? null));
+  await ctx.db.productions.updateOne({ id: doc.id }, { $set: { video_urls, video_durations, upload: null, updated_at: new Date() } });
+  return toTask({ ...doc, video_urls, video_durations, upload: null });
 }
 
 /** The team's browser reports how far the finished video's upload has got, so the customer sees it live. */
@@ -288,13 +296,52 @@ export async function markReady(ctx: AuthContext, id: string, input: unknown) {
   const now = new Date();
   const stages = doc.stages.map((s) => ({ ...s, progress: 100, started_at: s.started_at ?? now, done_at: s.done_at ?? now }));
   await ctx.db.productions.updateOne({ id: doc.id }, { $set: { stages, status: 'ready', ready_at: now, video_urls: data.video_urls, updated_at: now, upload: null } });
+  // Tokens: 40 for each second of each video, taken once (marking ready again never charges twice).
+  const token_charges = await chargeVideos(ctx.db, doc, data.video_urls, data.durations ?? doc.video_durations ?? [], now).catch((error: unknown) => {
+    console.error('[production] Could not charge tokens for', doc.id, error instanceof Error ? error.message : error);
+    return null;
+  });
   // Email the customer and save who got it, so the page can show it was delivered.
   const notification = await emailCustomer(ctx.db, doc, data.email).catch((error: unknown) => {
     console.warn('[production] Could not email the customer', error instanceof Error ? error.message : error);
     return { sent_at: new Date(), to: [] as string[], failed: ['(no recipients reached)'], subject: data.email?.subject ?? '' };
   });
   await ctx.db.productions.updateOne({ id: doc.id }, { $set: { notification } });
-  return toTask({ ...doc, stages, status: 'ready', ready_at: now, video_urls: data.video_urls, updated_at: now, notification });
+  return toTask({ ...doc, stages, status: 'ready', ready_at: now, video_urls: data.video_urls, updated_at: now, notification, token_charges });
+}
+
+/**
+ * Takes the tokens for a managed video's delivery: 40 a second of each video, its length read from the file itself,
+ * else from the team's browser, else the length the customer asked for. One row per video (id video:<id>:<index>),
+ * so it's never charged twice. Delivered even if it takes the balance below zero.
+ */
+export async function chargeVideos(db: Collections, doc: ProductionDoc, urls: string[], reported: (number | null | undefined)[], now = new Date(), measure = videoDuration) {
+  const account = await db.subAccounts.findOne({ id: doc.sub_account_id });
+  const month = monthKey(now, account?.timezone ?? 'Europe/London');
+  const charges: { index: number; seconds: number; tokens: number }[] = [];
+  for (const [index, url] of urls.entries()) {
+    const id = `video:${doc.id}:${index}`;
+    const existing = await db.tokenCharges.findOne({ id });
+    if (existing) { charges.push({ index, seconds: existing.seconds ?? 0, tokens: existing.tokens }); continue; }
+    const fromFile = await measure(url);
+    const fromBrowser = reported[index];
+    const asked = doc.request?.video_seconds;
+    const [raw, source] = fromFile ? [fromFile, 'file' as const]
+      : fromBrowser ? [fromBrowser, 'browser' as const]
+        : asked ? [asked, 'request' as const] : [DEFAULT_VIDEO_SECONDS, 'default' as const];
+    const seconds = Math.max(1, Math.ceil(raw));
+    const tokens = videoTokens(seconds);
+    const name = urls.length > 1 ? `Video ${index + 1}` : 'Video';
+    await db.tokenCharges.updateOne({ id }, {
+      $setOnInsert: {
+        id, sub_account_id: doc.sub_account_id, month_key: month, kind: 'video', tokens, seconds, source,
+        label: `${name} delivered (${seconds} s)`, production_id: doc.id, job_id: doc.job_id, video_index: index, created_at: now,
+      },
+    }, { upsert: true });
+    charges.push({ index, seconds, tokens });
+  }
+  await db.productions.updateOne({ id: doc.id }, { $set: { token_charges: charges } });
+  return charges;
 }
 
 const uploadSchema = z.object({

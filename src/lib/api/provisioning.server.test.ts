@@ -150,9 +150,9 @@ describe('plans bought on mavera.ai', () => {
     const sent: unknown[] = [];
     const paid = parseProvisionInput({ user_name: 'Sara Khan', email: 'sara@example.com', brand_name: 'Bloom Cafe', plan: 'solo_socials', stripe_customer_id: 'cus_123' });
     const result = await provisionSubAccount({ ...deps(d), plan: planFor('solo_socials'), sendPasswordSetup: async (_e, info) => { sent.push(info); return true; } }, paid, 'stripe-checkout-1');
-    expect(result.body['data']).toMatchObject({ plan: 'solo_socials', products: ['socials', 'front_desk'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 30 });
-    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'solo_socials', products: ['socials', 'front_desk'], monthly_voice_minutes: 30, stripe_customer_id: 'cus_123', subscription_status: 'active' });
-    expect(sent[0]).toMatchObject({ plan: 'solo_socials', videos: 10, images: 30, voiceMinutes: 30, phoneNumbers: 1, outreach: 0 });
+    expect(result.body['data']).toMatchObject({ plan: 'solo_socials', products: ['socials', 'front_desk'], monthly_tokens: 5960, monthly_voice_minutes: 30 });
+    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'solo_socials', products: ['socials', 'front_desk'], monthly_tokens: 5960, monthly_voice_minutes: 30, stripe_customer_id: 'cus_123', subscription_status: 'active' });
+    expect(sent[0]).toMatchObject({ plan: 'solo_socials', tokens: 5960, voiceMinutes: 30, phoneNumbers: 1, outreach: 0 });
   });
 
   it('gives accounts made without a plan Socials, as before', async () => {

@@ -15,6 +15,8 @@ export type SubAccountDoc = {
   monthly_video_limit: number;
   /** Missing on older accounts: the default plan's image allowance applies. */
   monthly_image_limit?: number;
+  /** Tokens a month for AI images and videos; missing = the plan's tokens (tokenAllowance). */
+  monthly_tokens?: number;
   /** The business's name for its AI Social Media Growth Manager (null or missing = default name). */
   assistant_name?: string | null;
   created_at: Date;
@@ -77,6 +79,8 @@ export type VideoReservationDoc = {
   images?: number;
   /** Set when the campaign finishes: images actually created. Failed images are given back. */
   images_charged?: number;
+  /** AI videos' length: each charged video costs 40 tokens a second. Missing for managed videos (charged when marked ready) and older rows. */
+  video_seconds?: number;
   job_id: string | null;
   state: ReservationState;
   /** "revise" when the video was used by editing or regenerating a post (post_id says which). */
@@ -97,6 +101,18 @@ export type ProductionDoc = {
   notification?: { sent_at: Date; to: string[]; failed: string[]; subject: string } | null;
   /** How far the team's upload of the finished video(s) has got (shown live to the customer). */
   upload?: { percent: number; updated_at: Date } | null;
+  /** Each finished video's length in seconds as the team's browser read it (null when it couldn't). */
+  video_durations?: (number | null)[];
+  /** Tokens taken for each video when it was marked ready. */
+  token_charges?: { index: number; seconds: number; tokens: number }[] | null;
+};
+/** Tokens taken outside a request: one row per managed video when it's marked ready (id video:<production>:<index>). */
+export type TokenChargeDoc = {
+  id: string; sub_account_id: string; month_key: string; kind: 'video'; tokens: number; seconds: number | null;
+  label: string; production_id: string | null; job_id: string | null; video_index: number | null;
+  /** Where the length came from: the file itself, the team's browser, or the length asked for. */
+  source: 'file' | 'browser' | 'request' | 'default';
+  created_at: Date;
 };
 /** Better Auth's `user` collection; `_id` is the user's UUID string. */
 export type AuthUserDoc = {
@@ -129,6 +145,7 @@ export type Collections = {
   rateLimits: Collection<RateLimitDoc>;
   usedTokens: Collection<UsedTokenDoc>;
   productions: Collection<ProductionDoc>;
+  tokenCharges: Collection<TokenChargeDoc>;
 };
 
 type MongoState = { client: MongoClient; db: Db; indexes?: Promise<void> | undefined; connecting?: Promise<void> | undefined };
@@ -164,6 +181,7 @@ function collectionsFor(db: Db): Collections {
     rateLimits: db.collection<RateLimitDoc>('api_rate_limits'),
     usedTokens: db.collection<UsedTokenDoc>('redirect_token_uses'),
     productions: db.collection<ProductionDoc>('video_productions'),
+    tokenCharges: db.collection<TokenChargeDoc>('token_charges'),
   };
 }
 
@@ -193,6 +211,8 @@ async function ensureIndexes(c: Collections) {
     c.productions.createIndex({ id: 1 }, { unique: true }),
     c.productions.createIndex({ job_id: 1 }, { unique: true }),
     c.productions.createIndex({ status: 1, due_at: 1 }),
+    c.tokenCharges.createIndex({ id: 1 }, { unique: true }),
+    c.tokenCharges.createIndex({ sub_account_id: 1, month_key: 1 }),
     c.subAccounts.createIndex({ stripe_customer_id: 1 }, { unique: true, partialFilterExpression: { stripe_customer_id: { $type: 'string' } } }),
   ]);
 }

@@ -138,7 +138,9 @@ export type WelcomeInfo = {
   name?: string | null; brandName?: string | null;
   /** The plan bought on mavera.ai/pricing; the email says what it includes. Socials when missing. */
   plan?: PlanId;
-  videos?: number; images?: number; voiceMinutes?: number; phoneNumbers?: number; outreach?: number;
+  /** Tokens a month for AI images (40 each) and videos (40 a second). */
+  tokens?: number;
+  voiceMinutes?: number; phoneNumbers?: number; outreach?: number;
 };
 
 type WelcomeCopy = { product: string; subject: string; title: string; intro: string; ticks: string[]; steps: string[] };
@@ -175,17 +177,16 @@ const WELCOME_COPY: Record<PlanId, WelcomeCopy> = {
 function compactCopy(product: string) {
   return welcomeCopy(product,
     'Your business now has one coordinated AI team. Choose a password and your AI answers calls, creates content, engages your audience and finds new leads, so work moves with fewer gaps.',
-    ['Everything in Growth Team: AI receptionist, social content, engagement and outreach', 'Twice the AI videos and images', 'Advanced automation and Mavera Chat', 'API integrations with the tools you already use'],
+    ['Everything in Growth Team: AI receptionist, social content, engagement and outreach', 'Four times the tokens for AI videos and images', 'Advanced automation and Mavera Chat', 'API integrations with the tools you already use'],
     [PASSWORD_STEP, 'Tell us about your business once: every agent uses it.', 'Connect your phone number, calendar and social accounts, then meet your AI in Mavera Chat.']);
 }
 
 const count = (n: number) => n.toLocaleString('en-GB');
-/** "10 videos per month", ... for the allowances the plan includes (anything 0 or unknown is left out). */
+/** "5,960 tokens per month for social", ... for the allowances the plan includes (anything 0 or unknown is left out). */
 function allowanceLines(info: WelcomeInfo) {
   const lines: string[] = [];
-  if (info.videos) lines.push(`${count(info.videos)} videos per month`);
-  if (info.images) lines.push(`${count(info.images)} images per month`);
   if (info.voiceMinutes) lines.push(`${count(info.voiceMinutes)} voice minutes per month`);
+  if (info.tokens) lines.push(`${count(info.tokens)} tokens per month for social (an AI image is 40 tokens, a video 40 tokens a second)`);
   if (info.phoneNumbers) lines.push(info.phoneNumbers === 1 ? '1 UK phone number' : `${info.phoneNumbers} UK phone numbers`);
   if (info.outreach) lines.push(`Outreach to ${count(info.outreach)} people per month`);
   return lines;

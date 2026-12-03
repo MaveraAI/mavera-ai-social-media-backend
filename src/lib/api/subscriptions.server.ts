@@ -1,5 +1,6 @@
 // Server-only: plan changes from Stripe (upgrade, downgrade, renewal, failed payment, cancellation).
 // Used by POST /api/public/v1/subscriptions/update, with the same secret as the provisioning API.
+import { tokenAllowance } from '@/lib/mavera/tenant-shared';
 import { z } from 'zod';
 import type { Collections, SubAccountDoc, SubscriptionStatus } from '@/lib/db/mongo.server';
 import { PLAN_IDS, planFor, type PlanId } from '@/lib/mavera/plans.server';
@@ -68,7 +69,7 @@ export async function updateSubscription(db: Collections, input: SubscriptionUpd
       message: applied ? 'Subscription updated' : 'Ignored: a newer change was already applied',
       data: {
         account_id: doc.id, client_id: doc.client_id, applied, plan: doc.plan ?? 'socials', status: doc.subscription_status ?? 'active',
-        products: doc.products ?? ['socials'], monthly_video_limit: doc.monthly_video_limit, monthly_image_limit: doc.monthly_image_limit ?? null,
+        products: doc.products ?? ['socials'], monthly_video_limit: doc.monthly_video_limit, monthly_image_limit: doc.monthly_image_limit ?? null, monthly_tokens: tokenAllowance(doc),
         monthly_voice_minutes: doc.monthly_voice_minutes ?? 0, phone_numbers: doc.phone_numbers ?? 0, monthly_outreach_people: doc.monthly_outreach_people ?? 0,
       },
     },
@@ -86,6 +87,7 @@ export async function updateSubscription(db: Collections, input: SubscriptionUpd
     subscription_updated_at: happenedAt,
     monthly_video_limit: cancelled ? 0 : plan.monthly_video_limit,
     monthly_image_limit: cancelled ? 0 : plan.monthly_image_limit,
+    monthly_tokens: cancelled ? 0 : plan.monthly_tokens,
     monthly_voice_minutes: cancelled ? 0 : plan.monthly_voice_minutes,
     phone_numbers: plan.phone_numbers,
     monthly_outreach_people: cancelled ? 0 : plan.monthly_outreach_people,

@@ -45,11 +45,11 @@ function db(seed: Partial<Record<keyof Collections, Doc[]>> = {}) {
     agencies: collection(seed.agencies), agencyMemberships: collection(seed.agencyMemberships),
     subAccounts: collection(seed.subAccounts ?? [{ ...account }, { ...hidden }]),
     subAccountMemberships: collection(seed.subAccountMemberships), invitations: collection(seed.invitations),
-    jobs: collection(seed.jobs), reservations: collection(seed.reservations), users: collection(seed.users),
+    jobs: collection(seed.jobs), reservations: collection(seed.reservations), users: collection(seed.users), tokenCharges: collection(seed.tokenCharges),
   } as unknown as Collections & Record<keyof Collections, { rows: Doc[] }>;
 }
 const member = (role: 'admin' | 'member', revoked_at: Date | null = null) => ({ sub_account_id: account.id, user_id: 'me', role, revoked_at });
-const expected = { id: account.id, agency_id: 'agency', client_id: 'assigned-brand', name: 'Assigned', timezone: 'Europe/London', monthly_video_limit: 3, monthly_image_limit: 30, assistant_name: null, plan: 'socials', products: ['socials'], subscription_status: 'active', monthly_voice_minutes: 0, created_at: account.created_at.toISOString() };
+const expected = { id: account.id, agency_id: 'agency', client_id: 'assigned-brand', name: 'Assigned', timezone: 'Europe/London', monthly_video_limit: 3, monthly_image_limit: 30, monthly_tokens: 5960, assistant_name: null, plan: 'socials', products: ['socials'], subscription_status: 'active', monthly_voice_minutes: 0, created_at: account.created_at.toISOString() };
 
 describe('server-side sub-account permissions', () => {
   it('an assigned member can read their brand', async () => {
@@ -76,33 +76,40 @@ describe('server-side sub-account permissions', () => {
   });
 });
 
-describe('monthly video reservations', () => {
+describe('monthly token reservations', () => {
   const thisMonth = monthKey(new Date(), 'Europe/London');
-  const used = (charged: number) => [{ id: 'r1', sub_account_id: account.id, user_id: 'me', month_key: thisMonth, requested: charged, charged, job_id: null, state: 'done', created_at: new Date() }];
-  it('reserves videos within the allowance', async () => {
-    const d = db({ subAccountMemberships: [member('member')], reservations: used(1) });
-    await expect(reserveVideos(d, tx, 'me', account.id, 2)).resolves.toEqual(expect.any(String));
-    expect(d.reservations.rows).toHaveLength(2);
+  // Socials: 5,960 tokens a month. An image is 40 tokens; an AI video 40 a second.
+  const used = (images: number, state = 'done') => [{ id: 'r1', sub_account_id: account.id, user_id: 'me', month_key: thisMonth, requested: 0, charged: 0, images, job_id: 'job-1', state, created_at: new Date() }];
+  it('reserves a request within the tokens left and saves the AI video length', async () => {
+    const d = db({ subAccountMemberships: [member('member')], reservations: used(10) });
+    await expect(reserveVideos(d, tx, 'me', account.id, 2, 3, { videoSeconds: 30 })).resolves.toEqual(expect.any(String));
+    expect(d.reservations.rows.at(-1)).toMatchObject({ charged: 2, images: 3, video_seconds: 30 });
   });
-  it('rejects videos beyond the allowance', async () => {
-    await expect(reserveVideos(db({ subAccountMemberships: [member('member')], reservations: used(2) }), tx, 'me', account.id, 2)).rejects.toThrow('Monthly video allowance exceeded');
+  it('rejects a request that needs more tokens than are left', async () => {
+    // 140 images = 5,600 tokens used; 360 left. Ten images need 400.
+    await expect(reserveVideos(db({ subAccountMemberships: [member('member')], reservations: used(140) }), tx, 'me', account.id, 0, 10))
+      .rejects.toThrow('Not enough tokens: this needs 400 tokens and 360 are left this month.');
+    await expect(reserveVideos(db({ subAccountMemberships: [member('member')], reservations: used(140) }), tx, 'me', account.id, 0, 9)).resolves.toEqual(expect.any(String));
   });
-  it('allows image-only generation even when usage already exceeds the allowance', async () => {
-    await expect(reserveVideos(db({ subAccountMemberships: [member('member')], reservations: used(9) }), tx, 'me', account.id, 0)).resolves.toEqual(expect.any(String));
+  it('checks a managed video at its length but charges it later, when it is marked ready', async () => {
+    const d = db({ subAccountMemberships: [member('member')], reservations: used(140) });
+    await expect(reserveVideos(d, tx, 'me', account.id, 1, 0, { videoSeconds: 30, managed: true })).rejects.toThrow('needs 1,200 tokens');
+    await expect(reserveVideos(d, tx, 'me', account.id, 1, 0, { videoSeconds: 8, managed: true })).resolves.toEqual(expect.any(String));
+    expect(d.reservations.rows.at(-1)!['video_seconds']).toBeUndefined();
+  });
+  it('counts delivered managed videos and gives back released requests', async () => {
+    const charges = [{ id: 'video:p1:0', sub_account_id: account.id, month_key: thisMonth, kind: 'video', tokens: 5600, seconds: 140, label: 'Video delivered (140 s)', created_at: new Date() }];
+    await expect(reserveVideos(db({ subAccountMemberships: [member('member')], tokenCharges: charges }), tx, 'me', account.id, 0, 10)).rejects.toThrow('Not enough tokens');
+    await expect(reserveVideos(db({ subAccountMemberships: [member('member')], reservations: used(140, 'released') }), tx, 'me', account.id, 0, 10)).resolves.toEqual(expect.any(String));
+  });
+  it('uses the tokens the agency set, and none on a cancelled plan', async () => {
+    const custom = db({ subAccountMemberships: [member('member')], subAccounts: [{ ...account, monthly_tokens: 100 }] });
+    await expect(reserveVideos(custom, tx, 'me', account.id, 0, 3)).rejects.toThrow('Not enough tokens');
+    const cancelled = db({ subAccountMemberships: [member('member')], subAccounts: [{ ...account, subscription_status: 'cancelled' }] });
+    await expect(reserveVideos(cancelled, tx, 'me', account.id, 0, 1)).rejects.toThrow('Not enough tokens');
   });
   it('denies users without access', async () => {
     await expect(reserveVideos(db(), tx, 'me', account.id, 0)).rejects.toThrow('Access denied');
-  });
-  it('counts images against the monthly image allowance (30 by default)', async () => {
-    const month = monthKey(new Date(), 'Europe/London');
-    const images = (n: number, state = 'done') => [{ id: `i${n}`, sub_account_id: account.id, user_id: 'me', month_key: month, requested: 0, charged: 0, images: n, job_id: `job-i${n}`, state }];
-    const d = db({ subAccountMemberships: [member('member')], reservations: images(26) });
-    await expect(reserveVideos(d, tx, 'me', account.id, 0, 4)).resolves.toEqual(expect.any(String));
-    expect(d.reservations.rows.at(-1)).toMatchObject({ images: 4 });
-    await expect(reserveVideos(d, tx, 'me', account.id, 0, 1)).rejects.toThrow('Monthly image allowance reached: 30 of 30 images used this month, so 0 more can be created.');
-    // Released campaigns give their images back.
-    const freed = db({ subAccountMemberships: [member('member')], reservations: images(30, 'released') });
-    await expect(reserveVideos(freed, tx, 'me', account.id, 0, 30)).resolves.toEqual(expect.any(String));
   });
   it('only counts the images a finished campaign actually created', () => {
     expect(imagesUsed([{ images: 5, images_charged: 2, state: 'done' }, { images: 3, state: 'accepted' }, { images: 4, state: 'released' }, { images: 1, images_charged: 0, state: 'done' }])).toBe(5);

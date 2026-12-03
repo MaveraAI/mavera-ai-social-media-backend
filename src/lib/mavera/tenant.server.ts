@@ -5,7 +5,8 @@
 import type { ClientSession } from 'mongodb';
 import { defaultPlan } from '@/lib/mavera/plans.server';
 import type { Collections, InvitationDoc, SubAccountDoc } from '@/lib/db/mongo.server';
-import { monthKey, type SubAccount } from './tenant-shared';
+import { DEFAULT_VIDEO_SECONDS, monthKey, requestTokens, tokenAllowance, type SubAccount } from './tenant-shared';
+import { notEnoughTokens, tokenUsage } from './tokens.server';
 
 type Session = ClientSession | undefined;
 const noId = { projection: { _id: 0 } } as const;
@@ -20,6 +21,7 @@ export function toSubAccount(doc: SubAccountDoc): SubAccount & { created_at: str
     timezone: doc.timezone,
     monthly_video_limit: doc.monthly_video_limit,
     monthly_image_limit: doc.monthly_image_limit ?? defaultPlan().monthly_image_limit,
+    monthly_tokens: tokenAllowance(doc),
     assistant_name: doc.assistant_name ?? null,
     plan: doc.plan ?? 'socials',
     products: doc.products ?? ['socials'],
@@ -87,26 +89,25 @@ type Tx = <T>(fn: (session: ClientSession) => Promise<T>) => Promise<T>;
 export const imagesUsed = (rows: { images?: number | undefined; images_charged?: number | undefined; state?: string | undefined }[]) =>
   rows.reduce((n, r) => n + (r.state === 'released' ? 0 : r.images_charged ?? r.images ?? 0), 0);
 
-/** reserve_sub_account_videos(): returns the reservation id, or throws when the monthly allowance would be exceeded. */
-export async function reserveVideos(c: Collections, tx: Tx, userId: string, subId: string, count: number, images = 0) {
+/**
+ * reserve_sub_account_videos(): returns the reservation id, or throws when the business hasn't enough tokens left this
+ * month. Images cost 40 tokens; AI videos 40 a second of `videoSeconds`. A managed video (made by our team) is
+ * checked at the length asked for but only charged when it's marked ready, at its actual length.
+ */
+export async function reserveVideos(c: Collections, tx: Tx, userId: string, subId: string, count: number, images = 0, opts: { videoSeconds?: number | null; managed?: boolean } = {}) {
   if (!Number.isInteger(count) || count < 0 || count > 5) throw new Error('Request zero to five videos');
   if (!Number.isInteger(images) || images < 0 || images > 50) throw new Error('Request zero to fifty images');
+  const seconds = opts.videoSeconds ?? DEFAULT_VIDEO_SECONDS;
   return tx(async (session) => {
     const account = await lockSubAccount(c, subId, session);
     if (!account || !(await subAccountAccess(c, userId, account, false, session))) throw new Error('Access denied');
     const month = monthKey(new Date(), account.timezone);
-    const rows = await c.reservations.find({ sub_account_id: subId, month_key: month }, { session, projection: { charged: 1, images: 1, images_charged: 1, state: 1 } }).toArray();
-    const used = rows.reduce((n, r) => n + r.charged, 0);
-    const usedImages = imagesUsed(rows);
-    const imageLimit = account.monthly_image_limit ?? defaultPlan().monthly_image_limit;
-    if (images > 0 && usedImages + images > imageLimit) {
-      throw new Error(`Monthly image allowance reached: ${usedImages} of ${imageLimit} images used this month, so ${Math.max(0, imageLimit - usedImages)} more can be created.`);
-    }
-    // Image-only requests (zero videos) stay allowed even when earlier usage exceeds the allowance.
-    if (count > 0 && used + count > account.monthly_video_limit) throw new Error('Monthly video allowance exceeded');
+    const tokens = await tokenUsage(c, account, month, session);
+    const needed = requestTokens(images, count, seconds);
+    if (needed > 0 && tokens.used + needed > tokens.limit) throw new Error(notEnoughTokens(needed, tokens.remaining));
     const id = crypto.randomUUID();
     await c.reservations.insertOne(
-      { id, sub_account_id: subId, user_id: userId, month_key: month, requested: count, charged: count, images, job_id: null, state: 'reserved', created_at: new Date() },
+      { id, sub_account_id: subId, user_id: userId, month_key: month, requested: count, charged: count, images, ...(count > 0 && !opts.managed ? { video_seconds: seconds } : {}), job_id: null, state: 'reserved', created_at: new Date() },
       { session },
     );
     return id;

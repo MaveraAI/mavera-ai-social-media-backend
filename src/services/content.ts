@@ -156,9 +156,10 @@ export async function createJob(ctx: AuthContext, input: unknown) {
     data.image_posts = counts.images;
     data.video_posts = counts.videos;
   }
-  const reservation = await reserveVideos(db, withTransaction, userId, account.id, data.video_posts, data.image_posts);
-  // Managed videos: the content service keeps a place for each video but doesn't make it; our team does.
+  // Managed videos: the content service keeps a place for each video but doesn't make it; our team does (and the
+  // video's tokens are taken when it's marked ready, at its actual length).
   const managed = account.managed_videos !== false && data.video_posts > 0;
+  const reservation = await reserveVideos(db, withTransaction, userId, account.id, data.video_posts, data.image_posts, { videoSeconds: data.video_seconds ?? null, managed });
   try {
     const result = await sm<{ status: string; job_id: string }>('sm/create-content', { method: 'POST', body: managed ? { ...data, managed_videos: true } : data });
     if (managed) {
