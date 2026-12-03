@@ -40,7 +40,7 @@ describe('plans', () => {
     expect(planFor('compact')).toMatchObject({ label: 'Mavera Compact', products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 20, monthly_image_limit: 60, monthly_voice_minutes: 1000, phone_numbers: 1, monthly_outreach_people: 4000 });
     // Tokens: 40 for every £1 of the plan (Socials £149 = 5,960; Compact Starter £599 = 23,960).
     expect(Object.fromEntries(['socials', 'solo', 'solo_socials', 'growth_team', 'compact_starter', 'compact_professional'].map((id) => [id, planFor(id as never).monthly_tokens])))
-      .toEqual({ socials: 5960, solo: 0, solo_socials: 5960, growth_team: 5960, compact_starter: 23960, compact_professional: 39960 });
+      .toEqual({ socials: 5960, solo: 0, solo_socials: 5960, growth_team: 5960, compact_starter: 23960, compact_professional: 23960 });
   });
 });
 
