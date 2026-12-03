@@ -7,7 +7,7 @@ import { sendMail } from '@/lib/mail.server';
 import { invitationEmail } from '@/lib/email-template.server';
 import { invitationState } from '@/lib/mavera/invitation-state';
 import { validate } from '@/lib/mavera/sm-shared';
-import { ASSISTANT_NAME_MAX, monthKey, remaining, type MonthlyUsage } from '@/lib/mavera/tenant-shared';
+import { ASSISTANT_NAME_MAX, MAX_TOKEN_ADJUSTMENT, formatTokens, monthKey, remaining, type MonthlyUsage } from '@/lib/mavera/tenant-shared';
 import { imagesUsed } from '@/lib/mavera/tenant.server';
 import { tokenUsage } from '@/lib/mavera/tokens.server';
 import { accountById, acceptInvitationFor, changeMemberAccess, iso, requireAgency, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
@@ -57,6 +57,29 @@ export async function accountUsage(ctx: AuthContext, input: unknown) {
     images: { limit: account.monthly_image_limit, used: images, remaining: remaining(account.monthly_image_limit, images) },
     tokens,
   } satisfies MonthlyUsage;
+}
+
+/**
+ * Agency admins add tokens to a business's balance this month (positive) or take them away (negative), with an
+ * optional note. Saved as a line in the business's usage history; the monthly allowance itself doesn't change.
+ */
+export async function adjustTokens(ctx: AuthContext, input: unknown) {
+  const data = validate(z.object({
+    account_id: id,
+    tokens: z.number().int('Use a whole number of tokens').min(-MAX_TOKEN_ADJUSTMENT).max(MAX_TOKEN_ADJUSTMENT).refine((n) => n !== 0, 'Enter how many tokens to add or remove'),
+    note: z.string().trim().max(200, 'Keep the note under 200 characters').optional(),
+  }))(input);
+  const account = await accountById(ctx.db, ctx.userId, data.account_id);
+  await requireAgency(ctx.db, ctx.userId, account.agency_id);
+  const now = new Date();
+  const amount = formatTokens(Math.abs(data.tokens));
+  const label = `${data.tokens > 0 ? `${amount} tokens added` : `${amount} tokens removed`} by the Mavera team${data.note ? `: ${data.note}` : ''}`;
+  await ctx.db.tokenCharges.insertOne({
+    id: `adjust:${crypto.randomUUID()}`, sub_account_id: account.id, month_key: monthKey(now, account.timezone), kind: 'adjustment',
+    tokens: -data.tokens, seconds: null, label, production_id: null, job_id: null, video_index: null, source: 'admin',
+    created_by: ctx.userId, created_at: now,
+  }).catch(() => { throw new Error('Could not change the tokens'); });
+  return { ok: true as const, tokens: await tokenUsage(ctx.db, account, monthKey(now, account.timezone)) };
 }
 
 export async function setVideoLimit(ctx: AuthContext, input: unknown) {

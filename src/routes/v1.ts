@@ -18,6 +18,9 @@ v1.get('/accounts', async (c) => c.json(await tenant.listAccounts(c.var.auth)));
 // The signed-in user finished or skipped the welcome tour.
 v1.post('/me/tour-completed', async (c) => c.json(await tenant.completeTour(c.var.auth)));
 v1.get('/accounts/:accountId/usage', async (c) => c.json(await tenant.accountUsage(c.var.auth, { account_id: c.req.param('accountId') })));
+// { tokens, note? } -> agency admins add (positive) or remove (negative) tokens for this month
+v1.post('/accounts/:accountId/tokens/adjust', async (c) =>
+  c.json(await tenant.adjustTokens(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId') })));
 v1.put('/accounts/:accountId/video-limit', async (c) =>
   c.json(await tenant.setVideoLimit(c.var.auth, { ...obj(await readJson(c)), account_id: c.req.param('accountId') })));
 // { name } -> the business's name for its AI Social Media Growth Manager ("" = default)

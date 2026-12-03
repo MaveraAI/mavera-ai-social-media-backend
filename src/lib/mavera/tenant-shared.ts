@@ -61,10 +61,18 @@ export const requestTokens = (images: number, videos: number, seconds: number | 
   images * TOKENS_PER_IMAGE + videos * videoTokens(seconds ?? DEFAULT_VIDEO_SECONDS);
 /** "5,960" */
 export const formatTokens = (n: number) => Math.round(n).toLocaleString('en-GB');
-/** One line of a business's token history this month. */
+/** One line of a business's token history this month: tokens taken (negative = tokens added by the Mavera team). */
 export type TokenCharge = { at: string; label: string; tokens: number };
-/** This month's tokens: the allowance, what's been used (images and video seconds) and what's left. */
-export type TokenUsage = { limit: number; used: number; remaining: number; images: number; video_seconds: number; history: TokenCharge[] };
+/**
+ * This month's tokens. `limit` is what the business has this month: its monthly `allowance` plus the tokens the Mavera
+ * team `added` (negative when taken away). `used` is images and videos; `videos` counts the videos charged.
+ */
+export type TokenUsage = {
+  limit: number; used: number; remaining: number; images: number; videos?: number; video_seconds: number; history: TokenCharge[];
+  allowance?: number; added?: number;
+};
+/** Largest single change an agency admin can make to a business's tokens this month. */
+export const MAX_TOKEN_ADJUSTMENT = 1_000_000;
 export type AccessRole = 'admin' | 'member';
 export function canManage(role: AccessRole) { return role === 'admin'; }
 export function monthKey(date: Date, timezone: string) {

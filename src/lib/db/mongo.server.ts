@@ -108,10 +108,14 @@ export type ProductionDoc = {
 };
 /** Tokens taken outside a request: one row per managed video when it's marked ready (id video:<production>:<index>). */
 export type TokenChargeDoc = {
-  id: string; sub_account_id: string; month_key: string; kind: 'video'; tokens: number; seconds: number | null;
+  id: string; sub_account_id: string; month_key: string;
+  /** video: a managed video delivered. adjustment: an agency admin added tokens (negative `tokens`) or took them away. */
+  kind: 'video' | 'adjustment'; tokens: number; seconds: number | null;
   label: string; production_id: string | null; job_id: string | null; video_index: number | null;
-  /** Where the length came from: the file itself, the team's browser, or the length asked for. */
-  source: 'file' | 'browser' | 'request' | 'default';
+  /** Where a video's length came from: the file itself, the team's browser, or the length asked for. */
+  source: 'file' | 'browser' | 'request' | 'default' | 'admin';
+  /** Who made an adjustment. */
+  created_by?: string | null;
   created_at: Date;
 };
 /** Better Auth's `user` collection; `_id` is the user's UUID string. */

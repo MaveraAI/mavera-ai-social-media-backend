@@ -31,8 +31,13 @@ export async function tokenUsage(db: Collections, account: Parameters<typeof tok
   return summarise(tokenAllowance(account), rows, charges);
 }
 
-export function summarise(limit: number, rows: ReservationRow[], charges: Pick<TokenChargeDoc, 'tokens' | 'seconds' | 'label' | 'created_at'>[]): TokenUsage {
-  const used = rows.reduce((n, r) => n + reservationTokens(r), 0) + charges.reduce((n, c) => n + c.tokens, 0);
+export function summarise(allowance: number, rows: ReservationRow[], charges: (Pick<TokenChargeDoc, 'tokens' | 'seconds' | 'label' | 'created_at'> & { kind?: TokenChargeDoc['kind'] })[]): TokenUsage {
+  const adjustments = charges.filter((c) => c.kind === 'adjustment');
+  const videos = charges.filter((c) => c.kind !== 'adjustment');
+  // Adjustments store tokens taken, like every charge: adding 1,000 tokens is -1,000.
+  const added = adjustments.reduce((n, c) => n - c.tokens, 0);
+  const limit = Math.max(0, allowance + added);
+  const used = rows.reduce((n, r) => n + reservationTokens(r), 0) + videos.reduce((n, c) => n + c.tokens, 0);
   const history: (TokenCharge & { t: number })[] = [
     ...rows.filter((r) => reservationTokens(r) > 0).map((r) => {
       const at = r.created_at ?? new Date(0);
@@ -41,9 +46,10 @@ export function summarise(limit: number, rows: ReservationRow[], charges: Pick<T
     ...charges.map((c) => ({ at: c.created_at.toISOString(), t: c.created_at.getTime(), label: c.label, tokens: c.tokens })),
   ];
   return {
-    limit, used, remaining: remaining(limit, used),
+    limit, used, remaining: remaining(limit, used), allowance, added,
     images: rows.reduce((n, r) => n + reservationImages(r), 0),
-    video_seconds: rows.reduce((n, r) => n + reservationVideoSeconds(r), 0) + charges.reduce((n, c) => n + (c.seconds ?? 0), 0),
+    videos: rows.reduce((n, r) => n + (r.state === 'released' || !r.video_seconds ? 0 : r.charged), 0) + videos.length,
+    video_seconds: rows.reduce((n, r) => n + reservationVideoSeconds(r), 0) + videos.reduce((n, c) => n + (c.seconds ?? 0), 0),
     history: history.sort((a, b) => b.t - a.t).slice(0, 100).map(({ t: _t, ...h }) => h),
   };
 }
