@@ -7,8 +7,9 @@ vi.mock('@/lib/mavera/tenant.server', async (orig) => ({
   ...(await orig<object>()),
   accountById: vi.fn(async () => account),
   requireAgency: vi.fn(async () => { if (!agencyAdmin.on) throw new Error('Agency administrator access required'); return 'mavera'; }),
+  isAgencyAdmin: vi.fn(async () => agencyAdmin.on),
 }));
-const { adjustTokens } = await import('./tenant');
+const { accountUsage, adjustTokens } = await import('./tenant');
 
 function ctx() {
   const rows: Record<string, unknown>[] = [];
@@ -36,5 +37,20 @@ describe('agency admins change a business’s tokens', () => {
     await expect(adjustTokens(ctx(), { account_id: '0b6f1f8e-2b3c-4d5e-8f90-1a2b3c4d5e6f', tokens: 1.5 })).rejects.toThrow(/whole number/);
     agencyAdmin.on = false;
     await expect(adjustTokens(ctx(), { account_id: '0b6f1f8e-2b3c-4d5e-8f90-1a2b3c4d5e6f', tokens: 100 })).rejects.toThrow(/Agency administrator/);
+  });
+});
+
+describe('the usage history', () => {
+  it('goes to agency admins only; the business sees its totals', async () => {
+    const c = ctx();
+    agencyAdmin.on = true;
+    await adjustTokens(c, { account_id: '0b6f1f8e-2b3c-4d5e-8f90-1a2b3c4d5e6f', tokens: 100 });
+    (c.db as any).reservations = { find: () => ({ toArray: async () => [{ charged: 0, images: 2, state: 'charged', created_at: new Date() }] }) };
+    const team = await accountUsage(c, { account_id: '0b6f1f8e-2b3c-4d5e-8f90-1a2b3c4d5e6f' });
+    expect(team.tokens.history.length).toBeGreaterThan(0);
+    agencyAdmin.on = false;
+    const client = await accountUsage(c, { account_id: '0b6f1f8e-2b3c-4d5e-8f90-1a2b3c4d5e6f' });
+    expect(client.tokens).toMatchObject({ history: [], used: team.tokens.used, limit: team.tokens.limit });
+    agencyAdmin.on = true;
   });
 });

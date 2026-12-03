@@ -10,7 +10,7 @@ import { validate } from '@/lib/mavera/sm-shared';
 import { ASSISTANT_NAME_MAX, MAX_TOKEN_ADJUSTMENT, formatTokens, monthKey, remaining, type MonthlyUsage } from '@/lib/mavera/tenant-shared';
 import { imagesUsed } from '@/lib/mavera/tenant.server';
 import { tokenUsage } from '@/lib/mavera/tokens.server';
-import { accountById, acceptInvitationFor, changeMemberAccess, iso, requireAgency, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
+import { accountById, acceptInvitationFor, changeMemberAccess, isAgencyAdmin, iso, requireAgency, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
 import { isAllowedOrigin } from '@/config';
 
 const id = z.string().uuid();
@@ -52,10 +52,12 @@ export async function accountUsage(ctx: AuthContext, input: unknown) {
   const used = rows.reduce((n, r) => n + r.charged, 0);
   const images = imagesUsed(rows);
   const tokens = await tokenUsage(ctx.db, account, month).catch(() => { throw new Error('Could not load usage'); });
+  // The line-by-line usage history is for the Mavera team (agency admins) only; businesses see their totals.
+  const team = await isAgencyAdmin(ctx.db, ctx.userId, account.agency_id);
   return {
     month, limit: account.monthly_video_limit, used, remaining: remaining(account.monthly_video_limit, used),
     images: { limit: account.monthly_image_limit, used: images, remaining: remaining(account.monthly_image_limit, images) },
-    tokens,
+    tokens: team ? tokens : { ...tokens, history: [] },
   } satisfies MonthlyUsage;
 }
 
