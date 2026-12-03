@@ -66,7 +66,7 @@ export const FIELD_LABELS: Record<string, string> = {
   video_posts: "Videos", start_date: "Plan posts from", video_seconds: "Video length", schedule_at: "Post at",
   post_ids: "Posts", job_id: "Campaign", email: "Email", limit: "Monthly video allowance", role: "Role",
   token: "Invitation link", logo_url: "Logo URL", music_url: "Music URL", music_volume: "Music volume",
-  subtitles: "Subtitles", video_finish: "Video finishing",
+  subtitles: "Subtitles", video_finish: "Video finishing", agents: "Agents",
 };
 const n = (value: number) => value.toLocaleString("en-GB");
 const limited = (field: keyof typeof BRAND_LIMITS) =>
@@ -329,6 +329,9 @@ export const planCounts = (calendar: PlanRow[]) => ({
 /** Video engines for new campaigns. Revisions always use Gemini for now. */
 export const VIDEO_PROVIDERS = ["gemini", "claude"] as const;
 export type VideoProvider = (typeof VIDEO_PROVIDERS)[number];
+/** How many AI agents work on a campaign, chosen on the generation page (12 when left out). */
+export const AGENT_COUNTS = [12, 24, 36] as const;
+export type AgentCount = (typeof AGENT_COUNTS)[number];
 
 /** The AI director: questions about how a campaign's videos should look, written for the customer's idea. */
 export type DirectorQuestion = { id: string; question: string; options: string[] };
@@ -352,6 +355,8 @@ export const jobSchema = z
     video_provider: z.enum(VIDEO_PROVIDERS).optional(),
     // How many days the posting times are spread over from start_date (the content service's default is 14).
     plan_days: z.union([z.literal(7), z.literal(14), z.literal(30)]).optional(),
+    // How many AI agents work on the campaign: 12, 24 or 36.
+    agents: z.union([z.literal(12), z.literal(24), z.literal(36)], { error: "Choose 12, 24 or 36 agents" }).optional(),
     // The plan the customer approved (from sm/plan); each post follows its calendar row.
     approved_plan: approvedPlanSchema.optional(),
     // Optional files (images, PDFs) the AI should match: up to 5, uploaded first with POST /sm/reference.
