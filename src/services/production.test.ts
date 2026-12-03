@@ -198,6 +198,13 @@ describe("the production team's page", () => {
     expect(c.db.tokenCharges.rows).toHaveLength(1);
   });
 
+  it("charges the agents' rate a second: 20 for 12 agents, 60 for 36", async () => {
+    const c = ctx('team', true);
+    const cheap = await chargeVideos(c.db, production({ id: 'p12', request: { agents: 12 } }) as never, ['https://files.example/a.mp4'], [10]);
+    const best = await chargeVideos(c.db, production({ id: 'p36', request: { agents: 36 } }) as never, ['https://files.example/b.mp4'], [10]);
+    expect([cheap[0]!.tokens, best[0]!.tokens]).toEqual([200, 600]);
+  });
+
   it("uses the team's browser reading, then the length asked for, when the file can't be read", async () => {
     const c = ctx('team', true);
     const urls = ['https://files.example/a.webm', 'https://files.example/b.webm'];

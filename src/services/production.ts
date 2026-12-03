@@ -13,7 +13,7 @@ import { CUSTOMER_EMAIL_SENDER, sendCustomerEmail } from '@/lib/customer-mail.se
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
 import { label, validate, type Post } from '@/lib/mavera/sm-shared';
 import { accountById, iso, requireAgency } from '@/lib/mavera/tenant.server';
-import { DEFAULT_VIDEO_SECONDS, monthKey, videoTokens } from '@/lib/mavera/tenant-shared';
+import { DEFAULT_AGENTS, DEFAULT_VIDEO_SECONDS, monthKey, videoRate, videoTokens } from '@/lib/mavera/tenant-shared';
 import { videoDuration } from '@/lib/video-duration.server';
 import {
   PRODUCTION_HOURS, freshStages, uploadProgressSchema, managedVideosSchema, productionReadySchema, stageUpdateSchema,
@@ -92,6 +92,7 @@ export function newRequestEmail(doc: Pick<ProductionDoc, 'business' | 'client_id
         ['Video length', r?.video_seconds === 30 ? 'About 30 seconds' : 'About 8 seconds (standard)'],
         ['Video style', r?.video_provider === 'claude' ? 'Animated explainer (Claude)' : r?.video_provider ? 'Standard (Gemini)' : null],
         ['Image shape', images ? r?.image_aspect_ratio : null],
+        ['Agents', `${r?.agents ?? DEFAULT_AGENTS} (${videoRate(r?.agents)} tokens a second of video)`],
       ]) },
       { heading: "The AI director's choices", rows: Object.entries(doc.direction ?? {}).map(([q, a]) => [q, a] as [string, string]) },
       { heading: 'Reference files', rows: (r?.references ?? []).map((f) => [f.name, f.note ? `${f.url}\n${f.note}` : f.url] as [string, string]) },
@@ -296,7 +297,7 @@ export async function markReady(ctx: AuthContext, id: string, input: unknown) {
   const now = new Date();
   const stages = doc.stages.map((s) => ({ ...s, progress: 100, started_at: s.started_at ?? now, done_at: s.done_at ?? now }));
   await ctx.db.productions.updateOne({ id: doc.id }, { $set: { stages, status: 'ready', ready_at: now, video_urls: data.video_urls, updated_at: now, upload: null } });
-  // Tokens: 40 for each second of each video, taken once (marking ready again never charges twice).
+  // Tokens: the agents' rate (20, 40 or 60) for each second of each video, taken once (marking ready again never charges twice).
   const token_charges = await chargeVideos(ctx.db, doc, data.video_urls, data.durations ?? doc.video_durations ?? [], now).catch((error: unknown) => {
     console.error('[production] Could not charge tokens for', doc.id, error instanceof Error ? error.message : error);
     return null;
@@ -311,7 +312,7 @@ export async function markReady(ctx: AuthContext, id: string, input: unknown) {
 }
 
 /**
- * Takes the tokens for a managed video's delivery: 40 a second of each video, its length read from the file itself,
+ * Takes the tokens for a managed video's delivery: the agents' rate a second (20, 40 or 60) of each video, its length read from the file itself,
  * else from the team's browser, else the length the customer asked for. One row per video (id video:<id>:<index>),
  * so it's never charged twice. Delivered even if it takes the balance below zero.
  */
@@ -330,7 +331,7 @@ export async function chargeVideos(db: Collections, doc: ProductionDoc, urls: st
       : fromBrowser ? [fromBrowser, 'browser' as const]
         : asked ? [asked, 'request' as const] : [DEFAULT_VIDEO_SECONDS, 'default' as const];
     const seconds = Math.max(1, Math.floor(raw));
-    const tokens = videoTokens(seconds);
+    const tokens = videoTokens(seconds, videoRate(doc.request?.agents));
     const name = urls.length > 1 ? `Video ${index + 1}` : 'Video';
     await db.tokenCharges.updateOne({ id }, {
       $setOnInsert: {

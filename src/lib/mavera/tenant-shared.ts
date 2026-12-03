@@ -37,11 +37,19 @@ export const ASSISTANT_NAME_MAX = 40;
 export const DEFAULT_MONTHLY_LIMITS = { videos: 10, images: 30 } as const;
 
 // ---------- Tokens ----------
-// One monthly balance for everything a business creates: an AI image costs 106 tokens, a video 40 tokens a second.
+// One monthly balance for everything a business creates: an AI image costs 106 tokens, a video 20, 40 or 60 tokens a
+// second depending on how many AI agents make it (12, 24 or 36).
 // AI images and videos are taken when they are requested (failed ones are given back); a video our production team
 // makes is taken when it's marked ready, from its actual length.
 export const TOKENS_PER_IMAGE = 106;
+/** A video's tokens a second when nothing says how many agents made it (24 agents). */
 export const TOKENS_PER_VIDEO_SECOND = 40;
+/** Video tokens a second by the number of AI agents: 12 takes longer, 24 is quicker, 36 makes the best video. */
+export const VIDEO_TOKENS_BY_AGENTS: Record<number, number> = { 12: 20, 24: 40, 36: 60 };
+/** The agents a campaign uses when none are chosen (40 tokens a second, the price before agents could be chosen). */
+export const DEFAULT_AGENTS = 24;
+/** Video tokens a second for this many agents. */
+export const videoRate = (agents?: number | null) => VIDEO_TOKENS_BY_AGENTS[agents ?? DEFAULT_AGENTS] ?? TOKENS_PER_VIDEO_SECOND;
 /** The length a video is counted at when nothing says otherwise (also the estimate for a managed video's request). */
 export const DEFAULT_VIDEO_SECONDS = 8;
 /** Tokens a month for each plan on mavera.ai/pricing (Socials £149 = 5,960; Compact Starter 10,000; Compact Professional 25,000). */
@@ -55,10 +63,10 @@ export function tokenAllowance(account: { monthly_tokens?: number | null | undef
   return PLAN_MONTHLY_TOKENS[account.plan ?? 'socials'] ?? PLAN_MONTHLY_TOKENS['socials']!;
 }
 /** Tokens for a video of this length, in whole seconds (part of a second is not counted: 79.2 s is 79 s). */
-export const videoTokens = (seconds: number) => Math.floor(Math.max(0, seconds)) * TOKENS_PER_VIDEO_SECOND;
-/** Tokens a request needs: images now, videos at their length. */
-export const requestTokens = (images: number, videos: number, seconds: number | null | undefined) =>
-  images * TOKENS_PER_IMAGE + videos * videoTokens(seconds ?? DEFAULT_VIDEO_SECONDS);
+export const videoTokens = (seconds: number, perSecond = TOKENS_PER_VIDEO_SECOND) => Math.floor(Math.max(0, seconds)) * perSecond;
+/** Tokens a request needs: images now, videos at their length and the agents' rate a second. */
+export const requestTokens = (images: number, videos: number, seconds: number | null | undefined, perSecond = TOKENS_PER_VIDEO_SECOND) =>
+  images * TOKENS_PER_IMAGE + videos * videoTokens(seconds ?? DEFAULT_VIDEO_SECONDS, perSecond);
 /** "5,960" */
 export const formatTokens = (n: number) => Math.round(n).toLocaleString('en-GB');
 /** One line of a business's token history this month: tokens taken (negative = tokens added by the Mavera team). */

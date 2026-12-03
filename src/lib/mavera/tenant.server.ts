@@ -5,7 +5,7 @@
 import type { ClientSession } from 'mongodb';
 import { defaultPlan } from '@/lib/mavera/plans.server';
 import type { Collections, InvitationDoc, SubAccountDoc } from '@/lib/db/mongo.server';
-import { DEFAULT_VIDEO_SECONDS, monthKey, requestTokens, tokenAllowance, type SubAccount } from './tenant-shared';
+import { DEFAULT_VIDEO_SECONDS, TOKENS_PER_VIDEO_SECOND, monthKey, requestTokens, tokenAllowance, type SubAccount } from './tenant-shared';
 import { notEnoughTokens, tokenUsage } from './tokens.server';
 
 type Session = ClientSession | undefined;
@@ -91,23 +91,24 @@ export const imagesUsed = (rows: { images?: number | undefined; images_charged?:
 
 /**
  * reserve_sub_account_videos(): returns the reservation id, or throws when the business hasn't enough tokens left this
- * month. Images cost 106 tokens; AI videos 40 a second of `videoSeconds`. A managed video (made by our team) is
+ * month. Images cost 106 tokens; AI videos `videoRate` (default 40) a second of `videoSeconds`. A managed video (made by our team) is
  * checked at the length asked for but only charged when it's marked ready, at its actual length.
  */
-export async function reserveVideos(c: Collections, tx: Tx, userId: string, subId: string, count: number, images = 0, opts: { videoSeconds?: number | null; managed?: boolean } = {}) {
+export async function reserveVideos(c: Collections, tx: Tx, userId: string, subId: string, count: number, images = 0, opts: { videoSeconds?: number | null; videoRate?: number; managed?: boolean } = {}) {
   if (!Number.isInteger(count) || count < 0 || count > 5) throw new Error('Request zero to five videos');
   if (!Number.isInteger(images) || images < 0 || images > 50) throw new Error('Request zero to fifty images');
   const seconds = opts.videoSeconds ?? DEFAULT_VIDEO_SECONDS;
+  const rate = opts.videoRate ?? TOKENS_PER_VIDEO_SECOND;
   return tx(async (session) => {
     const account = await lockSubAccount(c, subId, session);
     if (!account || !(await subAccountAccess(c, userId, account, false, session))) throw new Error('Access denied');
     const month = monthKey(new Date(), account.timezone);
     const tokens = await tokenUsage(c, account, month, session);
-    const needed = requestTokens(images, count, seconds);
+    const needed = requestTokens(images, count, seconds, rate);
     if (needed > 0 && needed > tokens.remaining) throw new Error(notEnoughTokens(needed, tokens.remaining));
     const id = crypto.randomUUID();
     await c.reservations.insertOne(
-      { id, sub_account_id: subId, user_id: userId, month_key: month, requested: count, charged: count, images, ...(count > 0 && !opts.managed ? { video_seconds: seconds } : {}), job_id: null, state: 'reserved', created_at: new Date() },
+      { id, sub_account_id: subId, user_id: userId, month_key: month, requested: count, charged: count, images, ...(count > 0 && !opts.managed ? { video_seconds: seconds, video_rate: rate } : {}), job_id: null, state: 'reserved', created_at: new Date() },
       { session },
     );
     return id;

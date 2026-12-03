@@ -2,16 +2,16 @@
 // our production team delivered (token_charges, written once per video at Mark Ready).
 import type { ClientSession } from 'mongodb';
 import type { Collections, TokenChargeDoc, VideoReservationDoc } from '@/lib/db/mongo.server';
-import { TOKENS_PER_IMAGE, formatTokens, tokenAllowance, videoTokens, type TokenCharge, type TokenUsage } from '@/lib/mavera/tenant-shared';
+import { TOKENS_PER_IMAGE, TOKENS_PER_VIDEO_SECOND, formatTokens, tokenAllowance, videoTokens, type TokenCharge, type TokenUsage } from '@/lib/mavera/tenant-shared';
 
-type ReservationRow = Pick<VideoReservationDoc, 'charged' | 'state'> & Partial<Pick<VideoReservationDoc, 'images' | 'images_charged' | 'video_seconds' | 'kind' | 'created_at'>>;
+type ReservationRow = Pick<VideoReservationDoc, 'charged' | 'state'> & Partial<Pick<VideoReservationDoc, 'images' | 'images_charged' | 'video_seconds' | 'video_rate' | 'kind' | 'created_at'>>;
 
 /** Images a request still counts: released ones give everything back, finished ones keep only the images created. */
 export const reservationImages = (r: ReservationRow) => (r.state === 'released' ? 0 : r.images_charged ?? r.images ?? 0);
 /** AI video seconds a request counts (managed videos have no video_seconds here: they're charged at delivery). */
 export const reservationVideoSeconds = (r: ReservationRow) => (r.state === 'released' || !r.video_seconds ? 0 : r.charged * r.video_seconds);
 export const reservationTokens = (r: ReservationRow) =>
-  reservationImages(r) * TOKENS_PER_IMAGE + (r.state === 'released' || !r.video_seconds ? 0 : r.charged * videoTokens(r.video_seconds));
+  reservationImages(r) * TOKENS_PER_IMAGE + (r.state === 'released' || !r.video_seconds ? 0 : r.charged * videoTokens(r.video_seconds, r.video_rate ?? TOKENS_PER_VIDEO_SECOND));
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
@@ -26,7 +26,7 @@ function reservationLabel(r: ReservationRow) {
 export async function tokenUsage(db: Collections, account: Parameters<typeof tokenAllowance>[0] & { id: string }, month: string, session?: ClientSession): Promise<TokenUsage> {
   const opts = session ? { session } : {};
   // One after the other: operations in one transaction must not run in parallel.
-  const rows = await db.reservations.find({ sub_account_id: account.id, month_key: month }, { ...opts, projection: { _id: 0, charged: 1, images: 1, images_charged: 1, video_seconds: 1, state: 1, kind: 1, created_at: 1 } }).toArray();
+  const rows = await db.reservations.find({ sub_account_id: account.id, month_key: month }, { ...opts, projection: { _id: 0, charged: 1, images: 1, images_charged: 1, video_seconds: 1, video_rate: 1, state: 1, kind: 1, created_at: 1 } }).toArray();
   const charges = await db.tokenCharges.find({ sub_account_id: account.id, month_key: month }, { ...opts, projection: { _id: 0 } }).toArray();
   return summarise(tokenAllowance(account), rows, charges);
 }

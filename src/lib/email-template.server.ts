@@ -3,7 +3,7 @@
 // Every value from users (names, brand names) is escaped before it goes into the HTML.
 
 import type { PlanId } from '@/lib/mavera/plans.server';
-import { TOKENS_PER_IMAGE, TOKENS_PER_VIDEO_SECOND } from '@/lib/mavera/tenant-shared';
+import { TOKENS_PER_IMAGE } from '@/lib/mavera/tenant-shared';
 
 const VIOLET = '#7B2DE8';
 const INK = '#0e0c12';
@@ -187,7 +187,7 @@ const count = (n: number) => n.toLocaleString('en-GB');
 function allowanceLines(info: WelcomeInfo) {
   const lines: string[] = [];
   if (info.voiceMinutes) lines.push(`${count(info.voiceMinutes)} voice minutes per month`);
-  if (info.tokens) lines.push(`${count(info.tokens)} tokens per month for social (an AI image is ${TOKENS_PER_IMAGE} tokens, a video ${TOKENS_PER_VIDEO_SECOND} tokens a second)`);
+  if (info.tokens) lines.push(`${count(info.tokens)} tokens per month for social (an AI image is ${TOKENS_PER_IMAGE} tokens, a video 20, 40 or 60 tokens a second by the AI agents chosen)`);
   if (info.phoneNumbers) lines.push(info.phoneNumbers === 1 ? '1 UK phone number' : `${info.phoneNumbers} UK phone numbers`);
   if (info.outreach) lines.push(`Outreach to ${count(info.outreach)} people per month`);
   return lines;

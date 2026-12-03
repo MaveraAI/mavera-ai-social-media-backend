@@ -8,7 +8,7 @@ import { defaultPlan } from '@/lib/mavera/plans.server';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
 import { missingQuestions } from './director-questions';
 import { BRAND_LIMITS, directorRequestSchema, type DirectorQuestion, REFERENCE_MAX_BYTES, decodedSize, referenceUploadSchema, type ReferenceFile, brandSchema, clientIdSchema, jobIdFromPostId, jobSchema, planCounts, planRequestSchema, publishSchema, rescheduleSchema, cancelScheduleSchema, reviseSchema, validate, versionSchema, type PlanResult, type Brand, type GhlAccount, type Job, type Post, type Progress, type PublishResult } from '@/lib/mavera/sm-shared';
-import { hasProduct, monthKey, type SubAccount } from '@/lib/mavera/tenant-shared';
+import { hasProduct, monthKey, videoRate, type SubAccount } from '@/lib/mavera/tenant-shared';
 import { maybeSendContentAlert } from '@/services/content-alerts';
 import { productionForJob, startProduction } from '@/services/production';
 import { accountForClient, requireAgency, reserveVideos, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
@@ -159,7 +159,7 @@ export async function createJob(ctx: AuthContext, input: unknown) {
   // Managed videos: the content service keeps a place for each video but doesn't make it; our team does (and the
   // video's tokens are taken when it's marked ready, at its actual length).
   const managed = account.managed_videos !== false && data.video_posts > 0;
-  const reservation = await reserveVideos(db, withTransaction, userId, account.id, data.video_posts, data.image_posts, { videoSeconds: data.video_seconds ?? null, managed });
+  const reservation = await reserveVideos(db, withTransaction, userId, account.id, data.video_posts, data.image_posts, { videoSeconds: data.video_seconds ?? null, videoRate: videoRate(data.agents), managed });
   try {
     const result = await sm<{ status: string; job_id: string }>('sm/create-content', { method: 'POST', body: managed ? { ...data, managed_videos: true } : data });
     if (managed) {
@@ -168,7 +168,7 @@ export async function createJob(ctx: AuthContext, input: unknown) {
         request: {
           images: data.image_posts, videos: data.video_posts, platforms: data.platforms ?? brand.platforms ?? [],
           start_date: data.start_date ?? null, plan_days: data.plan_days ?? null, image_aspect_ratio: data.image_aspect_ratio ?? null,
-          video_seconds: data.video_seconds ?? null, video_provider: data.video_provider ?? null,
+          video_seconds: data.video_seconds ?? null, video_provider: data.video_provider ?? null, agents: data.agents ?? null,
           references: (data.references ?? []).map((f) => ({ name: f.name, url: f.url, ...(f.note ? { note: f.note } : {}) })),
           plan: data.approved_plan ?? null,
           profile: profileFor(brand),
