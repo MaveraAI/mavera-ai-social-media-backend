@@ -38,9 +38,9 @@ describe('plans', () => {
     expect(planFor('solo_socials')).toMatchObject({ products: ['socials', 'front_desk'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 30, phone_numbers: 1 });
     expect(planFor('growth_team')).toMatchObject({ products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 300, phone_numbers: 1, monthly_outreach_people: 4000, extra_minute_pence: null });
     expect(planFor('compact')).toMatchObject({ label: 'Mavera Compact', products: ['socials', 'front_desk', 'chat'], monthly_video_limit: 20, monthly_image_limit: 60, monthly_voice_minutes: 1000, phone_numbers: 1, monthly_outreach_people: 4000 });
-    // Tokens: 40 for every £1 of the plan (Socials £149 = 5,960; Compact Starter £599 = 23,960).
+    // Tokens: 40 for every £1 of the plan (Socials £149 = 5,960; Compact Starter 10,000; Compact Professional 25,000).
     expect(Object.fromEntries(['socials', 'solo', 'solo_socials', 'growth_team', 'compact_starter', 'compact_professional'].map((id) => [id, planFor(id as never).monthly_tokens])))
-      .toEqual({ socials: 5960, solo: 0, solo_socials: 5960, growth_team: 5960, compact_starter: 23960, compact_professional: 23960 });
+      .toEqual({ socials: 5960, solo: 0, solo_socials: 5960, growth_team: 5960, compact_starter: 10000, compact_professional: 25000 });
   });
 });
 
@@ -49,7 +49,7 @@ describe('plan changes from Stripe', () => {
     const d = db();
     const r = await update(d, { stripe_customer_id: 'cus_A1', plan: 'compact', status: 'active' });
     expect(r.body.data).toMatchObject({ account_id: 'a1', applied: true, plan: 'compact', status: 'active', products: ['socials', 'front_desk', 'chat'], monthly_voice_minutes: 1000, monthly_outreach_people: 4000 });
-    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'compact', monthly_tokens: 23960, monthly_voice_minutes: 1000, phone_numbers: 1, monthly_outreach_people: 4000 });
+    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'compact', monthly_tokens: 10000, monthly_voice_minutes: 1000, phone_numbers: 1, monthly_outreach_people: 4000 });
   });
 
   it('links the new Stripe customer to the business it was bought for (business_id = account ID or client_id)', async () => {
@@ -72,7 +72,7 @@ describe('plan changes from Stripe', () => {
     expect(r.body.data).toMatchObject({ applied: true, plan: 'compact_professional', monthly_voice_minutes: 1250 });
     expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'compact_professional', monthly_video_limit: 50, monthly_image_limit: 150, monthly_voice_minutes: 1250, monthly_outreach_people: 10000 });
     await update(d, { stripe_customer_id: 'cus_A1', plan: 'compact_starter', status: 'active', event_time: '2026-12-01T18:00:00.000+01:00' });
-    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'compact_starter', monthly_tokens: 23960, monthly_voice_minutes: 500, monthly_outreach_people: 4000 });
+    expect(d.subAccounts.rows[0]).toMatchObject({ plan: 'compact_starter', monthly_tokens: 10000, monthly_voice_minutes: 500, monthly_outreach_people: 4000 });
   });
 
   it('finds the business by its owner email and links the Stripe customer the first time', async () => {
