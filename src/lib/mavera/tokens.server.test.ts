@@ -20,7 +20,8 @@ describe('token usage', () => {
       { kind: 'adjustment', tokens: 500, seconds: null, label: '500 tokens removed by the Mavera team', created_at: at },
     ]);
     expect(t).toMatchObject({ allowance: 5960, added: 1500, limit: 7460, used: 1060, remaining: 6400, videos: 0 });
-    expect(t.history.map((h) => h.tokens)).toEqual(expect.arrayContaining([-2000, 500, 1060]));
+    expect(t.history.map((h) => h.tokens)).toEqual(expect.arrayContaining([1060]));
+    expect(t.history.some((h) => /Mavera team/.test(h.label))).toBe(false);
     expect(summarise(100, [], [{ kind: 'adjustment', tokens: 500, seconds: null, label: 'x', created_at: at }]).limit).toBe(0);
   });
 });

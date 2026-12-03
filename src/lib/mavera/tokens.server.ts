@@ -43,7 +43,8 @@ export function summarise(allowance: number, rows: ReservationRow[], charges: (P
       const at = r.created_at ?? new Date(0);
       return { at: at.toISOString(), t: at.getTime(), label: reservationLabel(r), tokens: reservationTokens(r) };
     }),
-    ...charges.map((c) => ({ at: c.created_at.toISOString(), t: c.created_at.getTime(), label: c.label, tokens: c.tokens })),
+    // Tokens the Mavera team added or removed change the balance but aren't listed in the history.
+    ...videos.map((c) => ({ at: c.created_at.toISOString(), t: c.created_at.getTime(), label: c.label, tokens: c.tokens })),
   ];
   return {
     limit, used, remaining: remaining(limit, used), allowance, added,
