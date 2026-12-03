@@ -9,6 +9,12 @@ vi.mock('@/lib/db/mongo.server', () => ({ withTransaction: <T>(fn: (s: never) =>
 vi.mock('@/lib/mail.server', () => ({ sendMail: async (m: { to: string; subject: string; text: string }) => { sent.push(m); return true; } }));
 // The n8n email flow (the onboarding webhook): off unless a test switches it on.
 const { n8n } = vi.hoisted(() => ({ n8n: { on: false, sent: [] as { to: string; subject: string; html: string }[] } }));
+// The customer email flow (Mavera Studio): off unless a test switches it on.
+const { studio } = vi.hoisted(() => ({ studio: { on: false, sent: [] as { to: string; subject: string; html: string }[] } }));
+vi.mock('@/lib/customer-mail.server', () => ({
+  CUSTOMER_EMAIL_SENDER: 'Mavera Studio <aiproducer@mavera.ai>',
+  sendCustomerEmail: async (m: { to: string; subject: string; html: string }) => { if (!studio.on) return false; studio.sent.push(m); return true; },
+}));
 vi.mock('@/lib/onboarding-mail.server', () => ({
   onboardingViaN8n: () => n8n.on,
   sendOnboardingEmail: async (m: { to: string; subject: string; html: string }) => { n8n.sent.push(m); return true; },
@@ -51,7 +57,7 @@ const production = (over: Doc = {}) => ({
   created_at: new Date('2026-12-01T09:00:00Z'), due_at: new Date('2026-12-01T21:00:00Z'), ready_at: null, updated_at: new Date(), ...over,
 });
 
-beforeEach(() => { sm.mockReset(); sent.length = 0; n8n.on = false; n8n.sent.length = 0; });
+beforeEach(() => { sm.mockReset(); sent.length = 0; n8n.on = false; n8n.sent.length = 0; studio.on = false; studio.sent.length = 0; });
 
 describe('managed videos', () => {
   it('asks the content service only to keep a place for the videos, starts production and emails the team the brief', async () => {
@@ -167,8 +173,23 @@ describe("the production team's page", () => {
     expect(sm).toHaveBeenCalledWith('sm/post/attach-video', expect.objectContaining({ body: { post_id: 'job_7_new_p01', video_url: 'https://files.example/latte.mp4' } }));
     expect(t).toMatchObject({ status: 'ready', video_urls: ['https://files.example/latte.mp4'] });
     expect(t.stages.every((s) => s.progress === 100)).toBe(true);
-    expect(sent.map((m) => m.to)).toEqual(['owner@bloom.example']);
+    expect(sent.map((m) => m.to)).toEqual(['owner@bloom.example', 'maverick@mavera.ai']);
     expect(sent[0]!.subject).toBe('Your video is ready');
+  });
+
+  it('sends the video-ready email from Mavera Studio (aiproducer@mavera.ai) through the customer email flow', async () => {
+    const c = ctx('team', true);
+    studio.on = true;
+    c.db.productions.rows.push(production());
+    expect((await readyEmailDraft(c, production().id)).from).toBe('Mavera Studio <aiproducer@mavera.ai>');
+    sm.mockImplementation(async (path: string) => path.startsWith('sm/job?') ? { posts: [{ post_id: 'job_7_new_p01', type: 'video', status: 'in_production' }] } : { ok: true });
+    const t = await markReady(c, production().id, { video_urls: ['https://files.example/latte.mp4'] });
+    // The customer, then a copy for maverick@mavera.ai (like CC).
+    expect(studio.sent.map((m) => m.to)).toEqual(['owner@bloom.example', 'maverick@mavera.ai']);
+    expect(studio.sent[0]!.subject).toBe('Your video is ready');
+    expect(studio.sent[1]!.html).toBe(studio.sent[0]!.html);
+    expect(sent).toHaveLength(0);
+    expect(t.notification).toMatchObject({ to: ['owner@bloom.example'], failed: [] });
   });
 
   it('sends the ready email to the customer even when the Mavera team asked for the video', async () => {

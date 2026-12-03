@@ -9,6 +9,7 @@ import type { Collections, ProductionDoc } from '@/lib/db/mongo.server';
 import { renderEmail } from '@/lib/email-template.server';
 import { sendMail, type Mail } from '@/lib/mail.server';
 import { onboardingViaN8n, sendOnboardingEmail } from '@/lib/onboarding-mail.server';
+import { CUSTOMER_EMAIL_SENDER, sendCustomerEmail } from '@/lib/customer-mail.server';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
 import { label, validate, type Post } from '@/lib/mavera/sm-shared';
 import { accountById, iso, requireAgency } from '@/lib/mavera/tenant.server';
@@ -288,6 +289,9 @@ export async function videoUploadUrl(ctx: AuthContext, id: string, input: unknow
   return { upload_url: r.upload_url, method: r.method ?? 'PUT', headers: r.headers ?? { 'Content-Type': data.mime_type ?? 'video/mp4' }, video_url: r.video_url };
 }
 
+/** Who gets a copy of every video-ready email (like CC). */
+export const copyTo = () => (process.env['CUSTOMER_EMAIL_COPY_TO'] ?? 'maverick@mavera.ai').split(',').map((e) => e.trim()).filter(Boolean);
+
 /** The person who asked for the video, and the business's admins. */
 async function customerRecipients(db: Collections, doc: ProductionDoc) {
   // The customer: the business's own admins (or, if it has none, its members). Mavera team logins (agency admins)
@@ -312,7 +316,11 @@ async function emailCustomer(db: Collections, doc: ProductionDoc, edited?: { sub
   const mail = readyEmail(doc.business, doc.videos, `${primaryFrontendUrl()}/workspace?job=${encodeURIComponent(doc.job_id)}`, edited);
 
   const sent: string[] = [], failed: string[] = [];
-  for (const address of to) ((await deliver({ to: address, ...mail })) ? sent : failed).push(address);
+  // From aiproducer@mavera.ai ("Mavera Studio") through n8n's Mavera Socials email flow; the usual flow if that fails.
+  const send = async (address: string) => (await sendCustomerEmail({ to: address, subject: mail.subject, html: mail.html })) || deliver({ to: address, ...mail });
+  for (const address of to) ((await send(address)) ? sent : failed).push(address);
+  // A copy for the team's inbox (like CC): maverick@mavera.ai, or CUSTOMER_EMAIL_COPY_TO (comma-separated, empty = none).
+  if (to.length) for (const copy of copyTo().filter((c) => !to.includes(c))) await send(copy);
   return { sent_at: new Date(), to: sent, failed: to.length ? failed : ['(no customer email on file)'], subject: mail.subject };
 }
 
@@ -321,8 +329,7 @@ export async function readyEmailDraft(ctx: AuthContext, id: string): Promise<Rea
   const doc = await taskFor(ctx, id);
   const { to, first } = await customerRecipients(ctx.db, doc);
   const draft = readyDraft(doc.business, doc.videos, first);
-  // The existing sender: the n8n email flow (Mavera AI, maverick@mavera.ai).
-  const from = 'Mavera AI <maverick@mavera.ai>';
+  const from = CUSTOMER_EMAIL_SENDER;
   return { to, from, ...draft };
 }
 
