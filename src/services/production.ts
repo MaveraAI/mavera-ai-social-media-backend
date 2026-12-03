@@ -290,10 +290,19 @@ export async function videoUploadUrl(ctx: AuthContext, id: string, input: unknow
 
 /** The person who asked for the video, and the business's admins. */
 async function customerRecipients(db: Collections, doc: ProductionDoc) {
-  const admins = await db.subAccountMemberships.find({ sub_account_id: doc.sub_account_id, role: 'admin', revoked_at: null }).toArray();
-  const users = admins.length ? await db.users.find({ _id: { $in: admins.map((a) => a.user_id) } }).toArray() : [];
-  const to = [...new Set([doc.requested_by, ...users.map((u) => u.email)].filter((e): e is string => !!e))];
-  const first = users.find((u) => u.email === doc.requested_by)?.name?.trim().split(/\s+/)[0] ?? users[0]?.name?.trim().split(/\s+/)[0] ?? null;
+  // The customer: the business's own admins (or, if it has none, its members). Mavera team logins (agency admins)
+  // are left out, so a video requested by the team on a customer's behalf still goes to the customer.
+  const account = await db.subAccounts.findOne({ id: doc.sub_account_id });
+  const team = new Set(account ? (await db.agencyMemberships.find({ agency_id: account.agency_id, role: 'admin' }).toArray()).map((m) => m.user_id) : []);
+  const people = (await db.subAccountMemberships.find({ sub_account_id: doc.sub_account_id, revoked_at: null }).toArray()).filter((m) => !team.has(m.user_id));
+  const chosen = people.some((m) => m.role === 'admin') ? people.filter((m) => m.role === 'admin') : people;
+  const users = chosen.length ? await db.users.find({ _id: { $in: chosen.map((m) => m.user_id) } }).toArray() : [];
+  const emails = users.map((u) => u.email).filter((e): e is string => !!e);
+  // The person who asked, if they are one of the business's own people (not the Mavera team).
+  const requesterIsCustomer = !!doc.requested_by && people.length > 0 && (await db.users.find({ _id: { $in: people.map((m) => m.user_id) } }).toArray()).some((u) => u.email === doc.requested_by);
+  const to = [...new Set([...(requesterIsCustomer ? [doc.requested_by!] : []), ...emails])];
+  const firstOf = (u?: { name?: string | null }) => u?.name?.trim().split(/\s+/)[0] || null;
+  const first = firstOf(users.find((u) => u.email === to[0])) ?? firstOf(users[0]);
   return { to, first };
 }
 
