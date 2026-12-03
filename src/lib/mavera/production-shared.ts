@@ -95,7 +95,7 @@ export const productionReadySchema = z.object({
   }).optional(),
 });
 /** The customer's "video is ready" email, suggested for the team to check and edit before sending. */
-export type ReadyEmailDraft = { to: string[]; from: string; subject: string; message: string };
+export type ReadyEmailDraft = { to: string[]; from: string; subject: string; message: string; /** Who also gets a copy (like CC). */ cc?: string[] };
 /** Whether the customer was emailed when the video was marked ready. */
 export type ProductionNotification = { sent_at: string; to: string[]; failed: string[]; subject: string };
 export const managedVideosSchema = z.object({ on: z.boolean() });

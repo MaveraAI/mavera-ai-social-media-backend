@@ -182,6 +182,7 @@ describe("the production team's page", () => {
     studio.on = true;
     c.db.productions.rows.push(production());
     expect((await readyEmailDraft(c, production().id)).from).toBe('Mavera Studio <aiproducer@mavera.ai>');
+    expect((await readyEmailDraft(c, production().id)).cc).toEqual(['maverick@mavera.ai']);
     sm.mockImplementation(async (path: string) => path.startsWith('sm/job?') ? { posts: [{ post_id: 'job_7_new_p01', type: 'video', status: 'in_production' }] } : { ok: true });
     const t = await markReady(c, production().id, { video_urls: ['https://files.example/latte.mp4'] });
     // The customer, then a copy for maverick@mavera.ai (like CC).
