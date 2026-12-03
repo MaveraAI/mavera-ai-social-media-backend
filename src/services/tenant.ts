@@ -9,6 +9,7 @@ import { invitationState } from '@/lib/mavera/invitation-state';
 import { validate } from '@/lib/mavera/sm-shared';
 import { ASSISTANT_NAME_MAX, monthKey, remaining, type MonthlyUsage } from '@/lib/mavera/tenant-shared';
 import { imagesUsed } from '@/lib/mavera/tenant.server';
+import { tokenUsage } from '@/lib/mavera/tokens.server';
 import { accountById, acceptInvitationFor, changeMemberAccess, iso, requireAgency, subAccountAccess, visibleAccounts } from '@/lib/mavera/tenant.server';
 import { isAllowedOrigin } from '@/config';
 
@@ -50,18 +51,29 @@ export async function accountUsage(ctx: AuthContext, input: unknown) {
     .catch(() => { throw new Error('Could not load usage'); });
   const used = rows.reduce((n, r) => n + r.charged, 0);
   const images = imagesUsed(rows);
+  const tokens = await tokenUsage(ctx.db, account, month).catch(() => { throw new Error('Could not load usage'); });
   return {
     month, limit: account.monthly_video_limit, used, remaining: remaining(account.monthly_video_limit, used),
     images: { limit: account.monthly_image_limit, used: images, remaining: remaining(account.monthly_image_limit, images) },
+    tokens,
   } satisfies MonthlyUsage;
 }
 
 export async function setVideoLimit(ctx: AuthContext, input: unknown) {
-  const data = validate(z.object({ account_id: id, limit: z.number().int().min(0).max(100000), image_limit: z.number().int().min(0).max(100000).optional() }))(input);
+  const data = validate(z.object({
+    account_id: id, limit: z.number().int().min(0).max(100000).optional(), image_limit: z.number().int().min(0).max(100000).optional(),
+    tokens: z.number().int('Use a whole number of tokens').min(0, 'Tokens cannot be negative').max(10_000_000).optional(),
+  }))(input);
   const account = await accountById(ctx.db, ctx.userId, data.account_id);
   await requireAgency(ctx.db, ctx.userId, account.agency_id);
-  await ctx.db.subAccounts.updateOne({ id: account.id }, { $set: { monthly_video_limit: data.limit, ...(data.image_limit !== undefined ? { monthly_image_limit: data.image_limit } : {}) } })
-    .catch(() => { throw new Error('Could not save video allowance'); });
+  const changes = {
+    ...(data.limit !== undefined ? { monthly_video_limit: data.limit } : {}),
+    ...(data.image_limit !== undefined ? { monthly_image_limit: data.image_limit } : {}),
+    ...(data.tokens !== undefined ? { monthly_tokens: data.tokens } : {}),
+  };
+  if (!Object.keys(changes).length) throw new Error('Enter the monthly tokens');
+  await ctx.db.subAccounts.updateOne({ id: account.id }, { $set: changes })
+    .catch(() => { throw new Error('Could not save the allowance'); });
   return { ok: true };
 }
 

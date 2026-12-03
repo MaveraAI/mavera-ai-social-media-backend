@@ -38,6 +38,10 @@ export type ProductionTask = ProductionView & {
   request: ProductionRequest | null;
   /** The customer's ready email: who got it and who didn't (null until marked ready). */
   notification: ProductionNotification | null;
+  /** Each finished video's length in seconds (null where it isn't known yet). */
+  video_durations: (number | null)[];
+  /** Tokens taken for each video when it was marked ready (40 a second); null until then. */
+  token_charges: { index: number; seconds: number; tokens: number }[] | null;
 };
 
 /** Everything the customer asked for, saved with the request (and emailed to the team). */
@@ -88,6 +92,8 @@ export const stageUpdateSchema = z.object({
 });
 export const productionReadySchema = z.object({
   video_urls: z.array(z.string().trim().max(2000).regex(/^https:\/\/\S+$/i, 'Use https links to the finished videos')).min(1, 'Add the finished video').max(5),
+  /** Each video's length in seconds as the team's browser read it (the file itself is read first). */
+  durations: z.array(z.number().min(0).max(6 * 3600).nullable()).max(5).optional(),
   /** The customer's email as the team edited it (the suggested one when left out). */
   email: z.object({
     subject: z.string().trim().min(1, 'Add a subject').max(200, 'Keep the subject under 200 characters'),

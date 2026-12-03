@@ -7,7 +7,7 @@
 //   DEFAULT_MONTHLY_VIDEO_LIMIT    (default: 10)
 //   DEFAULT_MONTHLY_IMAGE_LIMIT    (default: 30)
 // Agency admins can change each brand's allowances afterwards.
-import { DEFAULT_MONTHLY_LIMITS, PLAN_LABELS, type PlatformProduct } from '@/lib/mavera/tenant-shared';
+import { DEFAULT_MONTHLY_LIMITS, PLAN_LABELS, PLAN_MONTHLY_TOKENS, type PlatformProduct } from '@/lib/mavera/tenant-shared';
 
 export type Plan = { name: string; monthly_video_limit: number; monthly_image_limit: number };
 
@@ -52,9 +52,11 @@ export type PaidPlan = Plan & {
   monthly_outreach_people: number;
   /** Price of each extra Front Desk minute in pence; null while it is still to be decided. */
   extra_minute_pence: number | null;
+  /** Tokens a month for AI images (106 each) and videos (40 a second). */
+  monthly_tokens: number;
 };
 
-type Allowances = Omit<PaidPlan, 'id' | 'name' | 'label'>;
+type Allowances = Omit<PaidPlan, 'id' | 'name' | 'label' | 'monthly_tokens'>;
 const CATALOGUE: Record<PlanId, Allowances> = {
   socials: { products: ['socials'], monthly_video_limit: 10, monthly_image_limit: 30, monthly_voice_minutes: 0, phone_numbers: 0, monthly_outreach_people: 0, extra_minute_pence: null },
   solo: { products: ['front_desk'], monthly_video_limit: 0, monthly_image_limit: 0, monthly_voice_minutes: 30, phone_numbers: 1, monthly_outreach_people: 0, extra_minute_pence: 25 },
@@ -69,5 +71,5 @@ const CATALOGUE: Record<PlanId, Allowances> = {
 /** A paid plan with its allowances. */
 export function planFor(id: PlanId): PaidPlan {
   const p = CATALOGUE[id];
-  return { id, name: id, label: PLAN_LABELS[id] ?? id, ...p, products: [...p.products] };
+  return { id, name: id, label: PLAN_LABELS[id] ?? id, ...p, monthly_tokens: PLAN_MONTHLY_TOKENS[id] ?? 0, products: [...p.products] };
 }

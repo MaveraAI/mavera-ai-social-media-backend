@@ -19,8 +19,11 @@ vi.mock('@/lib/onboarding-mail.server', () => ({
   onboardingViaN8n: () => n8n.on,
   sendOnboardingEmail: async (m: { to: string; subject: string; html: string }) => { n8n.sent.push(m); return true; },
 }));
+// The finished video's length as read from the file (null = couldn't read it).
+const { fileSeconds } = vi.hoisted(() => ({ fileSeconds: { value: null as number | null } }));
+vi.mock('@/lib/video-duration.server', () => ({ videoDuration: async () => fileSeconds.value }));
 const { createJob, getJob, revisePost } = await import('./content');
-const { listProductions, markReady, productionStatus, readyEmailDraft, removeVideo, reportUploadProgress, saveVideo, setManagedVideos, updateStage, videoUploadUrl } = await import('./production');
+const { chargeVideos, listProductions, markReady, productionStatus, readyEmailDraft, removeVideo, reportUploadProgress, saveVideo, setManagedVideos, updateStage, videoUploadUrl } = await import('./production');
 
 type Doc = Record<string, any>;
 const matches = (doc: Doc, f: Doc): boolean => Object.entries(f).every(([k, v]) =>
@@ -35,13 +38,17 @@ function collection(rows: Doc[] = []) {
     find: (f: Doc) => cursor(rows.filter((r) => matches(r, f))),
     findOneAndUpdate: async (f: Doc, u: Doc) => { const d = rows.find((r) => matches(r, f)); if (d) Object.assign(d, u['$set'] ?? {}); return d ?? null; },
     insertOne: async (d: Doc) => { rows.push(d); },
-    updateOne: async (f: Doc, u: Doc) => { const d = rows.find((r) => matches(r, f)); if (d) Object.assign(d, u['$set'] ?? {}); },
+    updateOne: async (f: Doc, u: Doc, o?: { upsert?: boolean }) => {
+      const d = rows.find((r) => matches(r, f));
+      if (d) Object.assign(d, u['$set'] ?? {});
+      else if (o?.upsert) rows.push({ ...f, ...(u['$setOnInsert'] ?? {}), ...(u['$set'] ?? {}) });
+    },
   };
 }
 const account = { id: 'acc-1', agency_id: 'mavera', client_id: 'bloom', name: 'Bloom Café', timezone: 'Europe/London', monthly_video_limit: 5, monthly_image_limit: 10, managed_videos: true, created_at: new Date() };
 function ctx(user = 'owner', agencyAdmin = false) {
   const db = {
-    subAccounts: collection([{ ...account }]), reservations: collection(), jobs: collection(), productions: collection(),
+    subAccounts: collection([{ ...account }]), reservations: collection(), jobs: collection(), productions: collection(), tokenCharges: collection(),
     agencyMemberships: collection(agencyAdmin ? [{ agency_id: 'mavera', user_id: user, role: 'admin' }] : []),
     subAccountMemberships: collection([{ sub_account_id: 'acc-1', user_id: 'owner', role: 'admin', revoked_at: null }]),
     users: collection([{ _id: 'owner', email: 'owner@bloom.example' }]),
@@ -57,7 +64,7 @@ const production = (over: Doc = {}) => ({
   created_at: new Date('2026-12-01T09:00:00Z'), due_at: new Date('2026-12-01T21:00:00Z'), ready_at: null, updated_at: new Date(), ...over,
 });
 
-beforeEach(() => { sm.mockReset(); sent.length = 0; n8n.on = false; n8n.sent.length = 0; studio.on = false; studio.sent.length = 0; });
+beforeEach(() => { fileSeconds.value = null; sm.mockReset(); sent.length = 0; n8n.on = false; n8n.sent.length = 0; studio.on = false; studio.sent.length = 0; });
 
 describe('managed videos', () => {
   it('asks the content service only to keep a place for the videos, starts production and emails the team the brief', async () => {
@@ -175,6 +182,29 @@ describe("the production team's page", () => {
     expect(t.stages.every((s) => s.progress === 100)).toBe(true);
     expect(sent.map((m) => m.to)).toEqual(['owner@bloom.example', 'maverick@mavera.ai']);
     expect(sent[0]!.subject).toBe('Your video is ready');
+  });
+
+  it('takes 40 tokens a second of the delivered video, once', async () => {
+    const c = ctx('team', true);
+    c.db.productions.rows.push(production({ video_durations: [22.4] }));
+    fileSeconds.value = 23.2;
+    sm.mockImplementation(async (path: string) => path.startsWith('sm/job?') ? { posts: [{ post_id: 'job_7_new_p01', type: 'video', status: 'in_production' }] } : { ok: true });
+    const t = await markReady(c, production().id, { video_urls: ['https://files.example/latte.mp4'] });
+    // The file says 23.2 s: 24 seconds (part seconds count) x 40 = 960 tokens.
+    expect(t.token_charges).toEqual([{ index: 0, seconds: 24, tokens: 960 }]);
+    expect(c.db.tokenCharges.rows).toEqual([expect.objectContaining({ id: `video:${production().id}:0`, sub_account_id: 'acc-1', tokens: 960, seconds: 24, source: 'file', label: 'Video delivered (24 s)' })]);
+    // Charging again (a retry) never takes the tokens twice.
+    await chargeVideos(c.db, production() as never, ['https://files.example/latte.mp4'], []);
+    expect(c.db.tokenCharges.rows).toHaveLength(1);
+  });
+
+  it("uses the team's browser reading, then the length asked for, when the file can't be read", async () => {
+    const c = ctx('team', true);
+    const urls = ['https://files.example/a.webm', 'https://files.example/b.webm'];
+    const p = production({ id: 'p2', videos: 2, request: { video_seconds: 30 } });
+    const charges = await chargeVideos(c.db, p as never, urls, [15.5, null]);
+    expect(charges).toEqual([{ index: 0, seconds: 16, tokens: 640 }, { index: 1, seconds: 30, tokens: 1200 }]);
+    expect(c.db.tokenCharges.rows.map((r) => r['source'])).toEqual(['browser', 'request']);
   });
 
   it('sends the video-ready email from Mavera Studio (aiproducer@mavera.ai) through the customer email flow', async () => {

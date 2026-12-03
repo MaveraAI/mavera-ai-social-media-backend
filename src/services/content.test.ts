@@ -29,7 +29,7 @@ function collection(rows: Doc[] = []) {
 const account = { id: 'acc-1', agency_id: 'agency', client_id: 'acme', name: 'Acme', timezone: 'Europe/London', monthly_video_limit: 2, created_at: new Date() };
 function ctx(memberOf = 'acc-1') {
   const db = {
-    subAccounts: collection([{ ...account }]), agencyMemberships: collection(), reservations: collection(), jobs: collection(),
+    subAccounts: collection([{ ...account }]), agencyMemberships: collection(), reservations: collection(), jobs: collection(), tokenCharges: collection(),
     subAccountMemberships: collection([{ sub_account_id: memberOf, user_id: 'me', role: 'member', revoked_at: null }]),
   } as unknown as Collections & { [K in keyof Collections]: Collections[K] & { rows: Doc[] } };
   return { db, userId: 'me', user: { id: 'me', email: 'me@example.com', emailVerified: true } } as AuthContext & { db: typeof db };
@@ -64,12 +64,12 @@ describe('finished campaigns', () => {
 });
 
 describe('editing and regenerating posts', () => {
-  it('sends the change and uses 1 video from the allowance for a video', async () => {
+  it('sends the change and uses 8 seconds of video tokens for a video', async () => {
     const c = ctx();
     sm.mockImplementation(async (path: string) => (path.startsWith('sm/job?') ? job([video]) : { ok: true, status: 'editing' }));
     await expect(revisePost(c, { post_id: video.post_id, mode: 'edit', instruction: 'Make her jacket red' })).resolves.toMatchObject({ status: 'editing' });
     expect(sm).toHaveBeenLastCalledWith('sm/post/revise', { method: 'POST', body: { post_id: video.post_id, mode: 'edit', instruction: 'Make her jacket red' } });
-    expect(c.db.reservations.rows).toEqual([expect.objectContaining({ charged: 1, state: 'done', kind: 'revise', post_id: video.post_id })]);
+    expect(c.db.reservations.rows).toEqual([expect.objectContaining({ charged: 1, video_seconds: 8, state: 'done', kind: 'revise', post_id: video.post_id })]);
   });
   it('keeps image changes free', async () => {
     const c = ctx();
@@ -83,13 +83,13 @@ describe('editing and regenerating posts', () => {
     await expect(revisePost(c, { post_id: video.post_id, mode: 'edit', instruction: 'Brighter' })).rejects.toThrow('already being edited');
     expect(c.db.reservations.rows[0]).toMatchObject({ state: 'released', charged: 0 });
   });
-  it('stops when the monthly video allowance is used up', async () => {
+  it('stops when there are not enough tokens left', async () => {
     const c = ctx();
     const month = new Intl.DateTimeFormat('en', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
     const key = `${month.find((p) => p.type === 'year')?.value}-${month.find((p) => p.type === 'month')?.value}`;
-    c.db.reservations.rows.push({ id: 'r', sub_account_id: 'acc-1', month_key: key, charged: 2 });
+    c.db.reservations.rows.push({ id: 'r', sub_account_id: 'acc-1', month_key: key, charged: 0, images: 55, state: 'done' });
     sm.mockImplementation(async () => job([video]));
-    await expect(revisePost(c, { post_id: video.post_id, mode: 'regenerate' })).rejects.toThrow('Monthly video allowance exceeded');
+    await expect(revisePost(c, { post_id: video.post_id, mode: 'regenerate' })).rejects.toThrow('Not enough tokens: this needs 320 tokens and 130 are left this month.');
   });
   it('refuses to edit a post that is not ready, and needs a description for edits', async () => {
     const c = ctx();

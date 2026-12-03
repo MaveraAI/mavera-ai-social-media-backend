@@ -109,7 +109,7 @@ export type ProvisionDeps = {
   /** The paid plan from the request, or the default (Socials) plan when none was sent. */
   plan: Plan | PaidPlan;
   agencyId: string | undefined;
-  sendPasswordSetup: (email: string, info: { name: string; brandName: string; plan: PlanId; videos: number; images: number; voiceMinutes: number; phoneNumbers: number; outreach: number }) => Promise<boolean>;
+  sendPasswordSetup: (email: string, info: { name: string; brandName: string; plan: PlanId; tokens: number; voiceMinutes: number; phoneNumbers: number; outreach: number }) => Promise<boolean>;
 };
 
 /** PROVISIONING_AGENCY_ID, or the only agency when there is exactly one. */
@@ -152,7 +152,7 @@ export async function provisionSubAccount(deps: ProvisionDeps, input: ProvisionI
       await db.authAccounts.insertOne({ _id: crypto.randomUUID(), accountId: userId, providerId: 'credential', userId, password: passwordHash, createdAt: now, updatedAt: now }, { session });
       await db.subAccounts.insertOne({
         id: accountId, agency_id: agencyId, client_id: clientId, name: input.brand_name, timezone,
-        monthly_video_limit: paid.monthly_video_limit, monthly_image_limit: paid.monthly_image_limit, created_at: now, idempotency_key: idempotencyKey,
+        monthly_video_limit: paid.monthly_video_limit, monthly_image_limit: paid.monthly_image_limit, monthly_tokens: paid.monthly_tokens, created_at: now, idempotency_key: idempotencyKey,
         plan: paid.id, products: paid.products, monthly_voice_minutes: paid.monthly_voice_minutes, phone_numbers: paid.phone_numbers, monthly_outreach_people: paid.monthly_outreach_people,
         stripe_customer_id: input.stripe_customer_id ?? null, subscription_status: 'active', subscription_updated_at: now,
       }, { session });
@@ -179,7 +179,7 @@ export async function provisionSubAccount(deps: ProvisionDeps, input: ProvisionI
   }
 
   const emailed = await deps.sendPasswordSetup(email, {
-    name: input.user_name, brandName: input.brand_name, plan: paid.id, videos: paid.monthly_video_limit, images: paid.monthly_image_limit,
+    name: input.user_name, brandName: input.brand_name, plan: paid.id, tokens: paid.monthly_tokens,
     voiceMinutes: paid.monthly_voice_minutes, phoneNumbers: paid.phone_numbers, outreach: paid.monthly_outreach_people,
   }).catch(() => false);
   return {
@@ -196,6 +196,7 @@ export async function provisionSubAccount(deps: ProvisionDeps, input: ProvisionI
         products: paid.products,
         monthly_video_limit: paid.monthly_video_limit,
         monthly_image_limit: paid.monthly_image_limit,
+        monthly_tokens: paid.monthly_tokens,
         monthly_voice_minutes: paid.monthly_voice_minutes,
         phone_numbers: paid.phone_numbers,
         monthly_outreach_people: paid.monthly_outreach_people,

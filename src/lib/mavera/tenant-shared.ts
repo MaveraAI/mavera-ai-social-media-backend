@@ -10,6 +10,8 @@ export type SubAccount = {
   monthly_voice_minutes?: number;
   /** Videos are made by our production team (customers see the production overview while they are made). On unless false. */
   managed_videos?: boolean;
+  /** Tokens a month for AI images and videos (missing on older accounts: the plan's tokens apply, see tokenAllowance). */
+  monthly_tokens?: number;
 };
 /** The parts of the Mavera platform a plan opens: Social, Front Desk (AI call answering) and Mavera Chat. */
 export type PlatformProduct = 'socials' | 'front_desk' | 'chat';
@@ -33,6 +35,36 @@ export const hasProduct = (account: { products?: PlatformProduct[] | null | unde
 export const ASSISTANT_NAME_MAX = 40;
 /** Allowances every brand gets unless the agency changes them. */
 export const DEFAULT_MONTHLY_LIMITS = { videos: 10, images: 30 } as const;
+
+// ---------- Tokens ----------
+// One monthly balance for everything a business creates: an AI image costs 106 tokens, a video 40 tokens a second.
+// AI images and videos are taken when they are requested (failed ones are given back); a video our production team
+// makes is taken when it's marked ready, from its actual length.
+export const TOKENS_PER_IMAGE = 106;
+export const TOKENS_PER_VIDEO_SECOND = 40;
+/** The length a video is counted at when nothing says otherwise (also the estimate for a managed video's request). */
+export const DEFAULT_VIDEO_SECONDS = 8;
+/** Tokens a month for each plan on mavera.ai/pricing (40 tokens for every £1: Socials £149 = 5,960). */
+export const PLAN_MONTHLY_TOKENS: Record<string, number> = {
+  socials: 5960, solo: 0, solo_socials: 5960, growth_team: 5960, compact: 23960, compact_starter: 23960, compact_professional: 39960,
+};
+/** A business's tokens a month: what the agency set, else its plan's (a cancelled plan has none). */
+export function tokenAllowance(account: { monthly_tokens?: number | null | undefined; plan?: string | null | undefined; subscription_status?: string | null | undefined }) {
+  if (typeof account.monthly_tokens === 'number') return account.monthly_tokens;
+  if (account.subscription_status === 'cancelled') return 0;
+  return PLAN_MONTHLY_TOKENS[account.plan ?? 'socials'] ?? PLAN_MONTHLY_TOKENS['socials']!;
+}
+/** Tokens for a video of this length (part seconds count as a whole second). */
+export const videoTokens = (seconds: number) => Math.ceil(Math.max(0, seconds)) * TOKENS_PER_VIDEO_SECOND;
+/** Tokens a request needs: images now, videos at their length. */
+export const requestTokens = (images: number, videos: number, seconds: number | null | undefined) =>
+  images * TOKENS_PER_IMAGE + videos * videoTokens(seconds ?? DEFAULT_VIDEO_SECONDS);
+/** "5,960" */
+export const formatTokens = (n: number) => Math.round(n).toLocaleString('en-GB');
+/** One line of a business's token history this month. */
+export type TokenCharge = { at: string; label: string; tokens: number };
+/** This month's tokens: the allowance, what's been used (images and video seconds) and what's left. */
+export type TokenUsage = { limit: number; used: number; remaining: number; images: number; video_seconds: number; history: TokenCharge[] };
 export type AccessRole = 'admin' | 'member';
 export function canManage(role: AccessRole) { return role === 'admin'; }
 export function monthKey(date: Date, timezone: string) {
@@ -41,6 +73,6 @@ export function monthKey(date: Date, timezone: string) {
 }
 export function remainingVideos(limit: number, charged: number) { return Math.max(0, limit - charged); }
 export const remaining = (limit: number, used: number) => Math.max(0, limit - used);
-/** Usage for one month: videos and images each have their own allowance. */
-export type MonthlyUsage = { month: string; limit: number; used: number; remaining: number; images: { limit: number; used: number; remaining: number } };
+/** Usage for one month. `tokens` is the balance customers see; the video and image counts are kept for older screens. */
+export type MonthlyUsage = { month: string; limit: number; used: number; remaining: number; images: { limit: number; used: number; remaining: number }; tokens?: TokenUsage };
 export function belongsToClient(expected: string, actual: string) { return expected === actual; }
