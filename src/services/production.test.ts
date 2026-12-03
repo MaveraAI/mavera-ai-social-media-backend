@@ -20,7 +20,7 @@ vi.mock('@/lib/onboarding-mail.server', () => ({
   sendOnboardingEmail: async (m: { to: string; subject: string; html: string }) => { n8n.sent.push(m); return true; },
 }));
 const { createJob, getJob, revisePost } = await import('./content');
-const { listProductions, markReady, productionStatus, readyEmailDraft, reportUploadProgress, setManagedVideos, updateStage, videoUploadUrl } = await import('./production');
+const { listProductions, markReady, productionStatus, readyEmailDraft, removeVideo, reportUploadProgress, saveVideo, setManagedVideos, updateStage, videoUploadUrl } = await import('./production');
 
 type Doc = Record<string, any>;
 const matches = (doc: Doc, f: Doc): boolean => Object.entries(f).every(([k, v]) =>
@@ -249,6 +249,19 @@ describe("the production team's page", () => {
     expect(r.production?.upload).toMatchObject({ percent: 50 });
     expect(sm).not.toHaveBeenCalled();
     await expect(reportUploadProgress(customer, production().id, { percent: 60 })).rejects.toThrow(/Agency administrator/);
+  });
+
+  it('keeps an uploaded video on the request until it is removed or marked ready', async () => {
+    const c = ctx('team', true);
+    c.db.productions.rows.push(production({ videos: 2 }));
+    const t = await saveVideo(c, production().id, { index: 1, video_url: 'https://files.example/b.mp4' });
+    expect(t.video_urls).toEqual(['', 'https://files.example/b.mp4']);
+    expect(c.db.productions.rows[0]!['video_urls']).toEqual(['', 'https://files.example/b.mp4']);
+    expect((await removeVideo(c, production().id, '1')).video_urls).toEqual(['', '']);
+    await expect(saveVideo(c, production().id, { index: 2, video_url: 'https://files.example/c.mp4' })).rejects.toThrow(/fewer videos/);
+    const customer = ctx();
+    customer.db.productions.rows.push(production({ videos: 2 }));
+    await expect(saveVideo(customer, production().id, { index: 0, video_url: 'https://files.example/a.mp4' })).rejects.toThrow(/Agency administrator/);
   });
 
   it('lets agency admins switch managed videos on and off', async () => {
