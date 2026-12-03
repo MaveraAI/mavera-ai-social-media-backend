@@ -36,8 +36,11 @@ export function summarise(allowance: number, rows: ReservationRow[], charges: (P
   const videos = charges.filter((c) => c.kind !== 'adjustment');
   // Adjustments store tokens taken, like every charge: adding 1,000 tokens is -1,000.
   const added = adjustments.reduce((n, c) => n - c.tokens, 0);
-  const limit = Math.max(0, allowance + added);
-  const used = rows.reduce((n, r) => n + reservationTokens(r), 0) + videos.reduce((n, c) => n + c.tokens, 0);
+  // The monthly total stays the same: tokens the Mavera team adds come off what's been used (6,462 used + 2,000
+  // added = 4,462 used of 10,000), and tokens removed count as used. Never below 0.
+  const limit = allowance;
+  const spent = rows.reduce((n, r) => n + reservationTokens(r), 0) + videos.reduce((n, c) => n + c.tokens, 0);
+  const used = Math.max(0, spent - added);
   const history: (TokenCharge & { t: number })[] = [
     ...rows.filter((r) => reservationTokens(r) > 0).map((r) => {
       const at = r.created_at ?? new Date(0);

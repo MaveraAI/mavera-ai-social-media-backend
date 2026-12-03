@@ -26,9 +26,9 @@ describe('agency admins change a business’s tokens', () => {
     const c = ctx();
     const r = await adjustTokens(c, { account_id: '0b6f1f8e-2b3c-4d5e-8f90-1a2b3c4d5e6f', tokens: 2000, note: 'Goodwill' });
     expect(c.db.tokenCharges.rows[0]).toMatchObject({ kind: 'adjustment', tokens: -2000, label: '2,000 tokens added by the Mavera team: Goodwill', created_by: 'admin' });
-    expect(r.tokens).toMatchObject({ allowance: 10000, added: 2000, limit: 12000 });
+    expect(r.tokens).toMatchObject({ allowance: 10000, added: 2000, limit: 10000, used: 0 });
     const r2 = await adjustTokens(c, { account_id: '0b6f1f8e-2b3c-4d5e-8f90-1a2b3c4d5e6f', tokens: -500 });
-    expect(r2.tokens).toMatchObject({ added: 1500, limit: 11500 });
+    expect(r2.tokens).toMatchObject({ added: 1500, limit: 10000 });
     expect(c.db.tokenCharges.rows[1]).toMatchObject({ label: '500 tokens removed by the Mavera team' });
   });
   it('needs an agency admin and a whole, non-zero number', async () => {
