@@ -90,6 +90,13 @@ describe('plan changes from Stripe', () => {
     expect(d.subAccounts.rows[0]).toMatchObject({ subscription_status: 'active', monthly_tokens: 5960, monthly_video_limit: 10, monthly_image_limit: 30 });
   });
 
+  it('never brings back or re-links a deleted business', async () => {
+    const d = db();
+    Object.assign(d.subAccounts.rows[1]!, { deleted_at: new Date('2026-12-01T12:00:00Z'), subscription_status: 'cancelled', stripe_customer_id: null });
+    const r = await update(d, { business_id: 'a2', stripe_customer_id: 'cus_NEW', plan: 'growth_team', status: 'active' });
+    expect(r.body).toMatchObject({ message: 'Ignored: this business was deleted', data: { applied: false, status: 'cancelled' } });
+    expect(d.subAccounts.rows[1]).toMatchObject({ stripe_customer_id: null, subscription_status: 'cancelled' });
+  });
   it('keeps access while a payment is retried', async () => {
     const d = db();
     await update(d, { stripe_customer_id: 'cus_A1', status: 'past_due' });

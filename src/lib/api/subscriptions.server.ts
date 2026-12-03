@@ -62,11 +62,11 @@ export async function updateSubscription(db: Collections, input: SubscriptionUpd
     throw new ApiError(409, 'This business is linked to a different Stripe customer');
   }
   const happenedAt = input.event_time ? new Date(input.event_time) : now;
-  const summary = (applied: boolean, doc: SubAccountDoc) => ({
+  const summary = (applied: boolean, doc: SubAccountDoc, ignored = 'Ignored: a newer change was already applied') => ({
     status: 200,
     body: {
       success: true,
-      message: applied ? 'Subscription updated' : 'Ignored: a newer change was already applied',
+      message: applied ? 'Subscription updated' : ignored,
       data: {
         account_id: doc.id, client_id: doc.client_id, applied, plan: doc.plan ?? 'socials', status: doc.subscription_status ?? 'active',
         products: doc.products ?? ['socials'], monthly_video_limit: doc.monthly_video_limit, monthly_image_limit: doc.monthly_image_limit ?? null, monthly_tokens: tokenAllowance(doc),
@@ -74,6 +74,8 @@ export async function updateSubscription(db: Collections, input: SubscriptionUpd
       },
     },
   });
+  // A deleted business stays cancelled; a new purchase makes a new account (subaccounts/create).
+  if (account.deleted_at) return summary(false, account, 'Ignored: this business was deleted');
   // Stripe can deliver events out of order; never let an older one undo a newer change.
   if (account.subscription_updated_at && happenedAt < account.subscription_updated_at) return summary(false, account);
 

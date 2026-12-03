@@ -51,7 +51,7 @@ function failure(error: unknown, label: string, email: string) {
   if (error instanceof p.ApiError) {
     if (error.status >= 500) console.error(`[${label}] Request failed`, { status: error.status, message: error.message, email: who });
     else console.info(`[${label}] Request rejected`, { status: error.status, message: error.message, email: who });
-    return fail(error.status, error.message, error.errors ? { errors: error.errors } : {});
+    return fail(error.status, error.message, { ...(error.code ? { code: error.code } : {}), ...(error.errors ? { errors: error.errors } : {}) });
   }
   if (isDatabaseUnavailable(error)) {
     console.error(`[${label}] Database unavailable`, error instanceof Error ? error.name : error);

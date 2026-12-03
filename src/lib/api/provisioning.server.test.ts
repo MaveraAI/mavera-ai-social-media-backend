@@ -96,14 +96,27 @@ describe('sub-account provisioning', () => {
   it('refuses a second account for the same email', async () => {
     const d = db();
     await provisionSubAccount(deps(d), input);
-    await expect(provisionSubAccount(deps(d), { ...input, brand_name: 'Another Brand' })).rejects.toMatchObject({ status: 409, message: 'An account already exists for this email' });
+    await expect(provisionSubAccount(deps(d), { ...input, brand_name: 'Another Brand' })).rejects.toMatchObject({ status: 409, code: 'email_exists', message: 'An account already exists for this email' });
   });
   it('refuses a brand ID that exists here or in the content service', async () => {
     const d = db();
     await provisionSubAccount(deps(d), input);
-    await expect(provisionSubAccount(deps(d), { ...input, email: 'other@example.com' })).rejects.toMatchObject({ status: 409 });
+    await expect(provisionSubAccount(deps(d), { ...input, email: 'other@example.com' })).rejects.toMatchObject({ status: 409, code: 'brand_taken' });
     const upstreamTaken = vi.fn(async () => ({ brands: [{ client_id: 'taken-brand', name: 'Taken' }] })) as unknown as ProvisionDeps['sm'];
-    await expect(provisionSubAccount(deps(db(), upstreamTaken), { ...input, brand_name: 'Taken Brand' })).rejects.toMatchObject({ status: 409 });
+    await expect(provisionSubAccount(deps(db(), upstreamTaken), { ...input, brand_name: 'Taken Brand' })).rejects.toMatchObject({ status: 409, code: 'brand_taken' });
+  });
+  it("gives a new sign-up the next free business ID when the brand's old business was deleted", async () => {
+    const d = db();
+    d.subAccounts.rows.push({ id: 'old', client_id: 'john-s-clothing-brand', deleted_at: new Date() });
+    const sm = vi.fn(async (path: string) => (path === 'sm/brands?client_id=john-s-clothing-brand' ? { brands: [{ client_id: 'john-s-clothing-brand' }] } : path.startsWith('sm/brands?') ? { brands: [] } : { ok: true })) as unknown as ProvisionDeps['sm'];
+    const r = await provisionSubAccount(deps(d, sm), input);
+    expect(r.status).toBe(201);
+    expect((r.body['data'] as Doc)['client_id']).toBe('john-s-clothing-brand-2');
+  });
+  it('says which 409 it is when the Stripe customer already has an account', async () => {
+    const d = db();
+    d.subAccounts.rows.push({ id: 'x', client_id: 'other', stripe_customer_id: 'cus_7' });
+    await expect(provisionSubAccount(deps(d), { ...input, stripe_customer_id: 'cus_7' })).rejects.toMatchObject({ status: 409, code: 'stripe_customer_exists' });
   });
   it('leaves nothing behind when the brand profile cannot be created', async () => {
     const d = db();

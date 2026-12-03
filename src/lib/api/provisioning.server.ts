@@ -8,7 +8,8 @@ import { PLAN_IDS, planFor, type PaidPlan, type Plan, type PlanId } from '@/lib/
 import { NEW_BRAND_DEFAULTS, slugify, type Brand } from '@/lib/mavera/sm-shared';
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public errors?: string[]) { super(message); }
+  /** `code` says which kind of failure it is, e.g. email_exists vs brand_taken (both 409). */
+  constructor(public status: number, message: string, public errors?: string[], public code?: string) { super(message); }
 }
 
 // ---------- Authentication ----------
@@ -83,9 +84,9 @@ export async function withIdempotency(db: Collections, key: string | null, hash:
   } catch (error) {
     if (!isDuplicateKey(error)) throw error;
     const existing = await db.idempotency.findOne({ key });
-    if (!existing) throw new ApiError(409, 'A request with this Idempotency-Key is still being processed. Retry shortly.');
-    if (existing.request_hash !== hash) throw new ApiError(422, 'This Idempotency-Key was already used with a different request body');
-    if (existing.state !== 'done' || existing.status === undefined) throw new ApiError(409, 'A request with this Idempotency-Key is still being processed. Retry shortly.');
+    if (!existing) throw new ApiError(409, 'A request with this Idempotency-Key is still being processed. Retry shortly.', undefined, 'request_in_progress');
+    if (existing.request_hash !== hash) throw new ApiError(422, 'This Idempotency-Key was already used with a different request body', undefined, 'idempotency_key_reused');
+    if (existing.state !== 'done' || existing.status === undefined) throw new ApiError(409, 'A request with this Idempotency-Key is still being processed. Retry shortly.', undefined, 'request_in_progress');
     return { status: existing.status, body: existing.body as Record<string, unknown>, replayed: true };
   }
   try {
@@ -126,19 +127,36 @@ export async function resolveAgencyId(db: Collections, configured: string | unde
 export async function provisionSubAccount(deps: ProvisionDeps, input: ProvisionInput, idempotencyKey: string | null = null): Promise<ApiResult> {
   const { db } = deps;
   const email = input.email;
-  const clientId = input.client_id ?? slugify(input.brand_name);
-  if (clientId.length < 2) throw new ApiError(400, 'Invalid request body', ['brand_name must contain at least 2 letters or numbers']);
+  const base = input.client_id ?? slugify(input.brand_name);
+  if (base.length < 2) throw new ApiError(400, 'Invalid request body', ['brand_name must contain at least 2 letters or numbers']);
   const timezone = input.timezone ?? NEW_BRAND_DEFAULTS.timezone;
   // Without a plan the account has Socials, with the configured default allowances.
   const paid: PaidPlan = 'id' in deps.plan ? deps.plan : { ...planFor('socials'), monthly_video_limit: deps.plan.monthly_video_limit, monthly_image_limit: deps.plan.monthly_image_limit };
 
   // Duplicate checks (unique indexes enforce them again inside the transaction).
-  if (await db.users.findOne({ email })) throw new ApiError(409, 'An account already exists for this email');
-  if (await db.subAccounts.findOne({ client_id: clientId })) throw new ApiError(409, 'A sub-account already exists for this brand. Use a different brand_name or client_id.');
-  if (input.stripe_customer_id && await db.subAccounts.findOne({ stripe_customer_id: input.stripe_customer_id })) throw new ApiError(409, 'This Stripe customer already has an account. Use /subscriptions/update to change their plan.');
+  // Each 409 has a code: email_exists, brand_taken, stripe_customer_exists (and request_in_progress, duplicate).
+  if (await db.users.findOne({ email })) throw new ApiError(409, 'An account already exists for this email', undefined, 'email_exists');
+  if (input.stripe_customer_id && await db.subAccounts.findOne({ stripe_customer_id: input.stripe_customer_id })) {
+    throw new ApiError(409, 'This Stripe customer already has an account. Use /subscriptions/update to change their plan.', undefined, 'stripe_customer_exists');
+  }
+  const holder = await db.subAccounts.findOne({ client_id: base });
+  if (holder && !holder.deleted_at) throw new ApiError(409, 'A sub-account already exists for this brand. Use a different brand_name or client_id.', undefined, 'brand_taken');
   const agencyId = await resolveAgencyId(db, deps.agencyId);
-  const upstream = await deps.sm<{ brands?: Brand[] }>(`sm/brands?client_id=${encodeURIComponent(clientId)}`);
-  if (upstream.brands?.some((b) => b.client_id === clientId)) throw new ApiError(409, 'A brand with this ID already exists. Use a different brand_name or client_id.');
+  const upstreamHas = async (id: string) => !!(await deps.sm<{ brands?: Brand[] }>(`sm/brands?client_id=${encodeURIComponent(id)}`)).brands?.some((b) => b.client_id === id);
+  let clientId = base;
+  if (holder) {
+    // The brand belonged to a business that was deleted: its content keeps that ID, so the new one gets the next
+    // free ID (cronin-2, cronin-3…) and starts fresh.
+    let free: string | null = null;
+    for (let n = 2; n <= 50 && !free; n++) {
+      const next = `${base.slice(0, 46)}-${n}`;
+      if (!(await db.subAccounts.findOne({ client_id: next })) && !(await upstreamHas(next))) free = next;
+    }
+    if (!free) throw new ApiError(409, 'Too many businesses have used this brand name. Send a different brand_name or a client_id.', undefined, 'brand_taken');
+    clientId = free;
+  } else if (await upstreamHas(clientId)) {
+    throw new ApiError(409, 'A brand with this ID already exists. Use a different brand_name or client_id.', undefined, 'brand_taken');
+  }
 
   const now = new Date();
   const userId = crypto.randomUUID();
@@ -159,7 +177,7 @@ export async function provisionSubAccount(deps: ProvisionDeps, input: ProvisionI
       await db.subAccountMemberships.insertOne({ sub_account_id: accountId, user_id: userId, role: 'admin', revoked_at: null }, { session });
     });
   } catch (error) {
-    if (isDuplicateKey(error)) throw new ApiError(409, 'An account or brand with these details already exists');
+    if (isDuplicateKey(error)) throw new ApiError(409, 'An account or brand with these details already exists', undefined, 'duplicate');
     throw error;
   }
 

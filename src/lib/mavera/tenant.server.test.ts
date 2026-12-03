@@ -31,7 +31,7 @@ function collection(rows: Doc[] = []) {
     },
     findOneAndUpdate: async (f: Doc, u: Doc) => { const doc = rows.find(r => matches(r, f)); if (doc) apply(doc, u); return doc ?? null; },
     insertOne: async (d: Doc) => { rows.push(d); },
-    updateOne: async (f: Doc, u: Doc) => { const doc = rows.find(r => matches(r, f)); if (doc) apply(doc, u); },
+    updateOne: async (f: Doc, u: Doc, o?: { upsert?: boolean }) => { const doc = rows.find(r => matches(r, f)); if (doc) apply(doc, u); else if (o?.upsert) rows.push({ ...f, ...(u['$setOnInsert'] ?? {}), ...(u['$set'] ?? {}) }); },
     updateMany: async (f: Doc, u: Doc) => { rows.filter(r => matches(r, f)).forEach(d => apply(d, u)); },
     countDocuments: async (f: Doc) => rows.filter(r => matches(r, f)).length,
     deleteMany: async (f: Doc) => { for (let i = rows.length - 1; i >= 0; i--) if (matches(rows[i]!, f)) rows.splice(i, 1); },
@@ -45,7 +45,7 @@ function db(seed: Partial<Record<keyof Collections, Doc[]>> = {}) {
     agencies: collection(seed.agencies), agencyMemberships: collection(seed.agencyMemberships),
     subAccounts: collection(seed.subAccounts ?? [{ ...account }, { ...hidden }]),
     subAccountMemberships: collection(seed.subAccountMemberships), invitations: collection(seed.invitations),
-    jobs: collection(seed.jobs), reservations: collection(seed.reservations), users: collection(seed.users), tokenCharges: collection(seed.tokenCharges),
+    jobs: collection(seed.jobs), reservations: collection(seed.reservations), users: collection(seed.users), tokenCharges: collection(seed.tokenCharges), billingDeletions: collection(seed.billingDeletions),
   } as unknown as Collections & Record<keyof Collections, { rows: Doc[] }>;
 }
 const member = (role: 'admin' | 'member', revoked_at: Date | null = null) => ({ sub_account_id: account.id, user_id: 'me', role, revoked_at });
@@ -156,6 +156,25 @@ describe('membership changes and invitations', () => {
 
 describe('deleting your own account', () => {
   const me = { id: 'me', email: 'me@example.com' };
+  it('deletes a bought business nobody else uses: cancelled, Stripe customer freed, billing told', async () => {
+    const bought = { ...account, plan: 'compact_starter', stripe_customer_id: 'cus_1', subscription_status: 'active', monthly_tokens: 23960 };
+    const d = db({ subAccounts: [bought, { ...hidden }], subAccountMemberships: [member('admin')] });
+    await expect(leaveAllAccounts(d, tx, me)).resolves.toEqual({ deletedBusinesses: [account.id] });
+    expect(d.subAccounts.rows[0]).toMatchObject({
+      deleted_at: expect.any(Date), subscription_status: 'cancelled', monthly_tokens: 0, stripe_customer_id: null, former_stripe_customer_id: 'cus_1', client_id: 'assigned-brand',
+    });
+    expect(d.billingDeletions.rows).toEqual([expect.objectContaining({ id: account.id, stripe_customer_id: 'cus_1', email: 'me@example.com', done_at: null, attempts: 0 })]);
+  });
+  it('keeps a bought business that others still use, and one the agency set up without a plan', async () => {
+    const bought = { ...account, plan: 'compact_starter', stripe_customer_id: 'cus_1' };
+    const shared = db({ subAccounts: [bought], subAccountMemberships: [member('admin'), { sub_account_id: account.id, user_id: 'them', role: 'admin', revoked_at: null }] });
+    await expect(leaveAllAccounts(shared, tx, me)).resolves.toEqual({ deletedBusinesses: [] });
+    expect(shared.subAccounts.rows[0]!['deleted_at']).toBeUndefined();
+    expect(shared.billingDeletions.rows).toEqual([]);
+    const agencyMade = db({ subAccountMemberships: [member('admin')] });
+    await expect(leaveAllAccounts(agencyMade, tx, me)).resolves.toEqual({ deletedBusinesses: [] });
+    expect(agencyMade.billingDeletions.rows).toEqual([]);
+  });
   const other = (role: 'admin' | 'member', revoked_at: Date | null = null) => ({ sub_account_id: account.id, user_id: 'them', role, revoked_at });
   const mavera = [{ agency_id: 'agency', user_id: 'mavera', role: 'admin' }];
   it('is refused while you are the only admin and others still use the brand, even if the agency has admins', async () => {
@@ -165,7 +184,7 @@ describe('deleting your own account', () => {
     expect(d.subAccountMemberships.rows[0]!['revoked_at']).toBeNull();
   });
   it('a revoked admin does not count as another admin', async () => {
-    await expect(leaveAllAccounts(db({ subAccountMemberships: [member('admin'), other('admin', new Date())] }), tx, me)).resolves.toBeUndefined();
+    await expect(leaveAllAccounts(db({ subAccountMemberships: [member('admin'), other('admin', new Date())] }), tx, me)).resolves.toEqual({ deletedBusinesses: [] });
     const d = db({ subAccountMemberships: [member('admin'), other('admin', new Date()), { ...other('member'), user_id: 'third' }] });
     await expect(leaveAllAccounts(d, tx, me)).rejects.toThrow(AccountDeletionBlocked);
   });
@@ -181,7 +200,7 @@ describe('deleting your own account', () => {
     expect(d.invitations.rows.map((i) => !!i['revoked_at'])).toEqual([true, false]);
   });
   it('is allowed when nobody else uses the brand, and for plain members', async () => {
-    await expect(leaveAllAccounts(db({ subAccountMemberships: [member('admin')] }), tx, me)).resolves.toBeUndefined();
+    await expect(leaveAllAccounts(db({ subAccountMemberships: [member('admin')] }), tx, me)).resolves.toEqual({ deletedBusinesses: [] });
     const d = db({ subAccountMemberships: [member('member'), other('member')] });
     await leaveAllAccounts(d, tx, me);
     expect(d.subAccountMemberships.rows[0]!['revoked_at']).toBeInstanceOf(Date);

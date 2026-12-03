@@ -195,11 +195,14 @@ export async function leaveAllAccounts(c: Collections, tx: Tx, user: { id: strin
     }
     const rows = await c.subAccountMemberships.find({ user_id: userId, revoked_at: null }, { session }).toArray();
     const alone: string[] = [];
+    // Businesses bought through Mavera billing that nobody else uses: deleting the login deletes the business too.
+    const emptied: SubAccountDoc[] = [];
     for (const row of [...rows].sort((a, b) => a.sub_account_id.localeCompare(b.sub_account_id))) {
       const account = await lockSubAccount(c, row.sub_account_id, session);
-      if (!account || row.role !== 'admin') continue;
+      if (!account) continue;
       const others = await c.subAccountMemberships.find({ sub_account_id: account.id, user_id: { $ne: userId }, revoked_at: null }, { session }).toArray();
-      if (others.length > 0 && !others.some((o) => o.role === 'admin')) alone.push(account.name);
+      if (others.length === 0 && !account.deleted_at && (account.plan || account.stripe_customer_id)) emptied.push(account);
+      if (row.role === 'admin' && others.length > 0 && !others.some((o) => o.role === 'admin')) alone.push(account.name);
     }
     if (alone.length) {
       throw new AccountDeletionBlocked(`You're the only administrator of ${listNames(alone)}. Make someone else an administrator in Team first, then delete your account.`);
@@ -209,6 +212,20 @@ export async function leaveAllAccounts(c: Collections, tx: Tx, user: { id: strin
     await c.subAccountMemberships.updateMany({ user_id: userId }, { $set: { account_deleted_at: now, former_email: user.email } }, { session });
     await c.agencyMemberships.deleteMany({ user_id: userId }, { session });
     await c.invitations.updateMany({ invited_by: userId, accepted_at: null, revoked_at: null }, { $set: { revoked_at: now } }, { session });
+    for (const account of emptied) {
+      const customer = account.stripe_customer_id ?? null;
+      // No more allowances, the Stripe customer is free to buy again, and billing is told (account-deleted) to cancel.
+      await c.subAccounts.updateOne({ id: account.id }, { $set: {
+        deleted_at: now, subscription_status: 'cancelled', subscription_updated_at: now,
+        monthly_video_limit: 0, monthly_image_limit: 0, monthly_tokens: 0, monthly_voice_minutes: 0, monthly_outreach_people: 0,
+        stripe_customer_id: null, former_stripe_customer_id: customer,
+      } }, { session });
+      await c.billingDeletions.updateOne({ id: account.id }, { $setOnInsert: {
+        id: account.id, stripe_customer_id: customer, email: user.email.toLowerCase(), created_at: now,
+        attempts: 0, next_attempt_at: now, done_at: null, last_error: null,
+      } }, { upsert: true, session });
+    }
+    return { deletedBusinesses: emptied.map((a) => a.id) };
   });
 }
 
