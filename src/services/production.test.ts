@@ -171,6 +171,14 @@ describe("the production team's page", () => {
     expect(sent[0]!.subject).toBe('Your video is ready');
   });
 
+  it('sends the ready email to the customer even when the Mavera team asked for the video', async () => {
+    const c = ctx('team', true);
+    c.db.users.rows.push({ _id: 'team', email: 'team@mavera.example', name: 'Team Member' });
+    c.db.productions.rows.push(production({ requested_by: 'team@mavera.example' }));
+    const draft = await readyEmailDraft(c, production().id);
+    expect(draft.to).toEqual(['owner@bloom.example']);
+  });
+
   it('suggests the ready email, sends it as the team edited it, and records who got it', async () => {
     const c = ctx('team', true);
     c.db.productions.rows.push(production());
