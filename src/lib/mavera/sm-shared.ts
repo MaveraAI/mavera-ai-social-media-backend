@@ -67,6 +67,8 @@ export const FIELD_LABELS: Record<string, string> = {
   post_ids: "Posts", job_id: "Campaign", email: "Email", limit: "Monthly video allowance", role: "Role",
   token: "Invitation link", logo_url: "Logo URL", music_url: "Music URL", music_volume: "Music volume",
   subtitles: "Subtitles", video_finish: "Video finishing", agents: "Agents",
+  caption: "Caption", hashtags: "Hashtags", platform_text: "Captions per platform", media_url: "File", title: "Title",
+  file_name: "File", mime_type: "File type", size_bytes: "File size", type: "Post type",
 };
 const n = (value: number) => value.toLocaleString("en-GB");
 const limited = (field: keyof typeof BRAND_LIMITS) =>
@@ -211,6 +213,71 @@ export const cancelScheduleSchema = z.object({
 /** Post ids look like "<job_id>_p<NN>", so the campaign a post belongs to can be found from its id. */
 export const postIdSchema = z.string().regex(/^[A-Za-z0-9_-]{3,120}$/, "Invalid post");
 export const jobIdFromPostId = (postId: string) => postId.replace(/_p\d+$/, "");
+
+// ---------- Your own content, and captions per platform ----------
+/** Files a business can upload as its own post (shared with the content service's upload link). */
+export const OWN_MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime", "video/webm"] as const;
+export type OwnMediaType = (typeof OWN_MEDIA_TYPES)[number];
+export const OWN_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+export const OWN_VIDEO_MAX_BYTES = 500 * 1024 * 1024;
+export const ownMediaKind = (mime: string): "image" | "video" => (mime.startsWith("video/") ? "video" : "image");
+/** Longest caption we keep, and how many hashtags a post can have. */
+export const CAPTION_MAX = 5000;
+export const HASHTAGS_MAX = 30;
+/**
+ * The largest file each platform takes, in MB (from the content service's publishing). A platform left out takes
+ * anything we allow; 0 means it doesn't take that kind at all.
+ */
+export const PLATFORM_MEDIA_MB: Record<"image" | "video", Partial<Record<(typeof PUBLISH_PLATFORMS)[number], number>>> = {
+  image: { instagram: 8, linkedin: 8, threads: 8, facebook: 10, google_business: 5, tiktok: 0, youtube: 0 },
+  video: { instagram: 100, linkedin: 200, google_business: 0 },
+};
+/** Platforms that can't take a file of this kind and size, with their limit in MB (0: not this kind at all). */
+export function platformsTooSmallFor(kind: "image" | "video", bytes: number, platforms: readonly string[]) {
+  const limits = PLATFORM_MEDIA_MB[kind] as Record<string, number | undefined>;
+  return platforms.flatMap((p) => {
+    const mb = limits[p];
+    return mb !== undefined && bytes > mb * 1024 * 1024 ? [{ platform: p, mb }] : [];
+  });
+}
+/** How long a caption (with its hashtags) each platform takes. */
+export const PLATFORM_CAPTION_LIMITS: Record<(typeof PUBLISH_PLATFORMS)[number], number> = {
+  instagram: 2200, facebook: 5000, tiktok: 2200, linkedin: 3000, youtube: 5000, x: 280, google_business: 1500, threads: 500,
+};
+/** A platform's own caption and hashtags (either can be left out to use the post's main ones). */
+export type PlatformCaption = { caption?: string; hashtags?: string[] };
+const captionText = z.string({ error: "Caption must be text" }).max(CAPTION_MAX, `Keep the caption under ${CAPTION_MAX.toLocaleString("en-GB")} characters`);
+const hashtagSchema = z.string().trim().regex(/^#?[\p{L}\p{N}_]{1,100}$/u, "Hashtags can use letters, numbers and _ only")
+  .transform((h) => (h.startsWith("#") ? h : `#${h}`));
+const hashtagsSchema = z.array(hashtagSchema).max(HASHTAGS_MAX, `Use up to ${HASHTAGS_MAX} hashtags`);
+/** Per platform: its own caption and hashtags, or null to go back to the main ones. */
+export const platformTextSchema = z.partialRecord(z.enum(PUBLISH_PLATFORMS), z.object({ caption: captionText.optional(), hashtags: hashtagsSchema.optional() }).nullable());
+/** Ask for a link to upload a file of the business's own (the browser uploads it straight to storage). */
+export const ownUploadSchema = z.object({
+  client_id: clientIdSchema,
+  file_name: z.string().trim().min(1, "Choose a file").max(200, "Shorten the file name"),
+  mime_type: z.enum(OWN_MEDIA_TYPES, { error: "Upload a JPG, PNG or WebP image, or an MP4, MOV or WebM video" }),
+  size_bytes: z.number().int().min(1, "The file is empty"),
+}).refine((d) => d.size_bytes <= (ownMediaKind(d.mime_type) === "video" ? OWN_VIDEO_MAX_BYTES : OWN_IMAGE_MAX_BYTES),
+  { message: "The file is too big: images up to 10 MB, videos up to 500 MB" });
+/** A post made from the business's own uploaded file. */
+export const ownPostSchema = z.object({
+  client_id: clientIdSchema,
+  type: z.enum(["image", "video"]),
+  media_url: z.string().max(2000).regex(/^https:\/\/\S+$/, "Upload the file first"),
+  title: z.string().trim().max(120, "Keep the title under 120 characters").optional(),
+  caption: captionText,
+  hashtags: hashtagsSchema,
+  platforms: z.array(z.enum(PUBLISH_PLATFORMS)).min(1, "Choose at least one platform").max(8),
+  platform_text: platformTextSchema.optional(),
+  // Given with the upload link: proves this file was uploaded for this business.
+  upload_token: z.string().min(1, "Upload the file first").max(300),
+});
+/** Change each platform's own caption and hashtags on a post (null takes a platform back to the main ones). */
+export const captionsSchema = z.object({
+  post_id: postIdSchema,
+  platform_text: platformTextSchema.refine((t) => Object.keys(t).length > 0, "Nothing to save"),
+});
 
 /** Edit (same image or video with one change) or regenerate (fresh version from the original idea). */
 export const reviseSchema = z.object({
@@ -463,6 +530,10 @@ export type Post = {
   edit_status?: "editing" | "failed" | null; edit_error?: string | null;
   /** Every result is kept; publishing uses current_version. */
   versions?: PostVersion[] | null; current_version?: number | null;
+  /** Each platform's own caption and hashtags (the main ones are used where a platform has none). */
+  platform_text?: Partial<Record<string, PlatformCaption | null>> | null;
+  /** "upload" for a post made from the business's own file. */
+  source?: string | null;
 };
 export type PostVersion = {
   version_id: number; version: number; source: string; instruction: string | null;

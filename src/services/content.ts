@@ -27,10 +27,10 @@ function safeBrand(brand: Brand): Brand {
   return safe as Brand;
 }
 /** Creating, changing and publishing content needs a plan with Socials (Solo on its own doesn't include it). */
-function requireSocials(account: Pick<SubAccount, 'products'>) {
+export function requireSocials(account: Pick<SubAccount, 'products'>) {
   if (!hasProduct(account, 'socials')) throw new Error('Your plan does not include Socials. Change your plan in Manage plan & billing to create and publish content.');
 }
-async function jobForAccount(db: Collections, userId: string, jobId: string) {
+export async function jobForAccount(db: Collections, userId: string, jobId: string) {
   const result = await sm<{ job: Job | null; progress?: Progress; done: boolean; posts: Post[] }>(`sm/job?job_id=${encodeURIComponent(jobId)}`);
   if (!result.job) throw new Error('Campaign not found');
   const account = await accountForClient(db, userId, result.job.client_id);
