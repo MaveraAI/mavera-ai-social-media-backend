@@ -98,11 +98,11 @@ v1.post('/publish/sync', async (c) => c.json(await content.syncPublishStatus(c.v
 // ---------- Editing posts ----------
 // { mode: "edit" | "regenerate", instruction? }
 // ---------- Your own content, and captions per platform ----------
-// { file_name, mime_type, size_bytes } -> { upload_url, method, headers, media_url }: the browser uploads the file straight to storage
+// { file_name, mime_type, size_bytes } -> { upload_url, method, headers, media_url, upload_token }: the browser uploads the file straight to storage
 v1.post('/brands/:clientId/own/upload-url', async (c) => c.json(await ownContent.ownUploadUrl(c.var.auth, c.req.param('clientId'), obj(await readJson(c)))));
-// { type, media_url, title?, caption, hashtags, platforms, platform_captions? } -> { job_id, post_id }
+// { type, media_url, upload_token, title?, caption, hashtags, platforms, platform_text? } -> { job_id, post_id }
 v1.post('/brands/:clientId/own/posts', async (c) => c.json(await ownContent.createOwnPost(c.var.auth, c.req.param('clientId'), obj(await readJson(c)))));
-// { caption?, hashtags?, platform_captions? } -> { ok, post? }
+// { platform_text } -> { ok, post?, warnings }
 v1.post('/posts/:postId/captions', async (c) => c.json(await ownContent.savePostCaptions(c.var.auth, c.req.param('postId'), obj(await readJson(c)))));
 v1.post('/posts/:postId/revise', async (c) =>
   c.json(await content.revisePost(c.var.auth, { ...obj(await readJson(c)), post_id: c.req.param('postId') }), 202));

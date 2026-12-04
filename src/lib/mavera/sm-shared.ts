@@ -67,7 +67,7 @@ export const FIELD_LABELS: Record<string, string> = {
   post_ids: "Posts", job_id: "Campaign", email: "Email", limit: "Monthly video allowance", role: "Role",
   token: "Invitation link", logo_url: "Logo URL", music_url: "Music URL", music_volume: "Music volume",
   subtitles: "Subtitles", video_finish: "Video finishing", agents: "Agents",
-  caption: "Caption", hashtags: "Hashtags", platform_captions: "Captions per platform", media_url: "File", title: "Title",
+  caption: "Caption", hashtags: "Hashtags", platform_text: "Captions per platform", media_url: "File", title: "Title",
   file_name: "File", mime_type: "File type", size_bytes: "File size", type: "Post type",
 };
 const n = (value: number) => value.toLocaleString("en-GB");
@@ -218,12 +218,28 @@ export const jobIdFromPostId = (postId: string) => postId.replace(/_p\d+$/, "");
 /** Files a business can upload as its own post (shared with the content service's upload link). */
 export const OWN_MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime", "video/webm"] as const;
 export type OwnMediaType = (typeof OWN_MEDIA_TYPES)[number];
-export const OWN_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
+export const OWN_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const OWN_VIDEO_MAX_BYTES = 500 * 1024 * 1024;
 export const ownMediaKind = (mime: string): "image" | "video" => (mime.startsWith("video/") ? "video" : "image");
 /** Longest caption we keep, and how many hashtags a post can have. */
 export const CAPTION_MAX = 5000;
 export const HASHTAGS_MAX = 30;
+/**
+ * The largest file each platform takes, in MB (from the content service's publishing). A platform left out takes
+ * anything we allow; 0 means it doesn't take that kind at all.
+ */
+export const PLATFORM_MEDIA_MB: Record<"image" | "video", Partial<Record<(typeof PUBLISH_PLATFORMS)[number], number>>> = {
+  image: { instagram: 8, linkedin: 8, threads: 8, facebook: 10, google_business: 5, tiktok: 0, youtube: 0 },
+  video: { instagram: 100, linkedin: 200, google_business: 0 },
+};
+/** Platforms that can't take a file of this kind and size, with their limit in MB (0: not this kind at all). */
+export function platformsTooSmallFor(kind: "image" | "video", bytes: number, platforms: readonly string[]) {
+  const limits = PLATFORM_MEDIA_MB[kind] as Record<string, number | undefined>;
+  return platforms.flatMap((p) => {
+    const mb = limits[p];
+    return mb !== undefined && bytes > mb * 1024 * 1024 ? [{ platform: p, mb }] : [];
+  });
+}
 /** How long a caption (with its hashtags) each platform takes. */
 export const PLATFORM_CAPTION_LIMITS: Record<(typeof PUBLISH_PLATFORMS)[number], number> = {
   instagram: 2200, facebook: 5000, tiktok: 2200, linkedin: 3000, youtube: 5000, x: 280, google_business: 1500, threads: 500,
@@ -235,7 +251,7 @@ const hashtagSchema = z.string().trim().regex(/^#?[\p{L}\p{N}_]{1,100}$/u, "Hash
   .transform((h) => (h.startsWith("#") ? h : `#${h}`));
 const hashtagsSchema = z.array(hashtagSchema).max(HASHTAGS_MAX, `Use up to ${HASHTAGS_MAX} hashtags`);
 /** Per platform: its own caption and hashtags, or null to go back to the main ones. */
-export const platformCaptionsSchema = z.partialRecord(z.enum(PUBLISH_PLATFORMS), z.object({ caption: captionText.optional(), hashtags: hashtagsSchema.optional() }).nullable());
+export const platformTextSchema = z.partialRecord(z.enum(PUBLISH_PLATFORMS), z.object({ caption: captionText.optional(), hashtags: hashtagsSchema.optional() }).nullable());
 /** Ask for a link to upload a file of the business's own (the browser uploads it straight to storage). */
 export const ownUploadSchema = z.object({
   client_id: clientIdSchema,
@@ -243,7 +259,7 @@ export const ownUploadSchema = z.object({
   mime_type: z.enum(OWN_MEDIA_TYPES, { error: "Upload a JPG, PNG or WebP image, or an MP4, MOV or WebM video" }),
   size_bytes: z.number().int().min(1, "The file is empty"),
 }).refine((d) => d.size_bytes <= (ownMediaKind(d.mime_type) === "video" ? OWN_VIDEO_MAX_BYTES : OWN_IMAGE_MAX_BYTES),
-  { message: "The file is too big: images up to 20 MB, videos up to 500 MB" });
+  { message: "The file is too big: images up to 10 MB, videos up to 500 MB" });
 /** A post made from the business's own uploaded file. */
 export const ownPostSchema = z.object({
   client_id: clientIdSchema,
@@ -253,22 +269,15 @@ export const ownPostSchema = z.object({
   caption: captionText,
   hashtags: hashtagsSchema,
   platforms: z.array(z.enum(PUBLISH_PLATFORMS)).min(1, "Choose at least one platform").max(8),
-  platform_captions: platformCaptionsSchema.optional(),
+  platform_text: platformTextSchema.optional(),
+  // Given with the upload link: proves this file was uploaded for this business.
+  upload_token: z.string().min(1, "Upload the file first").max(300),
 });
-/** Change a post's main caption and hashtags, and each platform's own. */
+/** Change each platform's own caption and hashtags on a post (null takes a platform back to the main ones). */
 export const captionsSchema = z.object({
   post_id: postIdSchema,
-  caption: captionText.optional(),
-  hashtags: hashtagsSchema.optional(),
-  platform_captions: platformCaptionsSchema.optional(),
+  platform_text: platformTextSchema.refine((t) => Object.keys(t).length > 0, "Nothing to save"),
 });
-/** True when an uploaded file's address is one of this business's own uploads (https, under /<client_id>/). */
-export function ownMediaBelongsTo(url: string, clientId: string) {
-  try {
-    const u = new URL(url);
-    return u.protocol === "https:" && u.pathname.includes(`/${clientId}/`);
-  } catch { return false; }
-}
 
 /** Edit (same image or video with one change) or regenerate (fresh version from the original idea). */
 export const reviseSchema = z.object({
@@ -522,7 +531,7 @@ export type Post = {
   /** Every result is kept; publishing uses current_version. */
   versions?: PostVersion[] | null; current_version?: number | null;
   /** Each platform's own caption and hashtags (the main ones are used where a platform has none). */
-  platform_captions?: Partial<Record<string, PlatformCaption | null>> | null;
+  platform_text?: Partial<Record<string, PlatformCaption | null>> | null;
   /** "upload" for a post made from the business's own file. */
   source?: string | null;
 };
