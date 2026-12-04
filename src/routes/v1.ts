@@ -4,6 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { readJson, requireAuth, requireTrustedOrigin, type AppEnv } from '@/http';
 import * as connections from '@/services/connections';
 import * as content from '@/services/content';
+import * as ownContent from '@/services/own-content';
 import * as platform from '@/services/platform';
 import * as production from '@/services/production';
 import * as tenant from '@/services/tenant';
@@ -96,6 +97,13 @@ v1.post('/publish/sync', async (c) => c.json(await content.syncPublishStatus(c.v
 
 // ---------- Editing posts ----------
 // { mode: "edit" | "regenerate", instruction? }
+// ---------- Your own content, and captions per platform ----------
+// { file_name, mime_type, size_bytes } -> { upload_url, method, headers, media_url }: the browser uploads the file straight to storage
+v1.post('/brands/:clientId/own/upload-url', async (c) => c.json(await ownContent.ownUploadUrl(c.var.auth, c.req.param('clientId'), obj(await readJson(c)))));
+// { type, media_url, title?, caption, hashtags, platforms, platform_captions? } -> { job_id, post_id }
+v1.post('/brands/:clientId/own/posts', async (c) => c.json(await ownContent.createOwnPost(c.var.auth, c.req.param('clientId'), obj(await readJson(c)))));
+// { caption?, hashtags?, platform_captions? } -> { ok, post? }
+v1.post('/posts/:postId/captions', async (c) => c.json(await ownContent.savePostCaptions(c.var.auth, c.req.param('postId'), obj(await readJson(c)))));
 v1.post('/posts/:postId/revise', async (c) =>
   c.json(await content.revisePost(c.var.auth, { ...obj(await readJson(c)), post_id: c.req.param('postId') }), 202));
 // { version_id }
