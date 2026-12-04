@@ -72,7 +72,8 @@ export type InvitationDoc = {
   revoked_at: Date | null;
   created_at: Date;
 };
-export type SubAccountJobDoc = { job_id: string; sub_account_id: string; created_at: Date };
+/** name: a campaign made from the customer's own upload has no brief, so the name they gave it is kept here ('' once looked up and none found). */
+export type SubAccountJobDoc = { job_id: string; sub_account_id: string; created_at: Date; name?: string };
 export type ReservationState = 'reserved' | 'accepted' | 'done' | 'released' | 'uncertain';
 export type VideoReservationDoc = {
   id: string;

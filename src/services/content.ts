@@ -32,18 +32,48 @@ export function requireSocials(account: Pick<SubAccount, 'products'>) {
 }
 /**
  * A campaign as the app expects it. Campaigns made from a customer's own upload have no brief (prompt is null), and
- * every page shows the brief, so they get the post's title or "Your upload" instead.
+ * every page shows the brief as the campaign's name, so they get the name the customer gave the upload (name), or
+ * "Your upload".
  */
-export function normalizeJob<T extends Job | null | undefined>(job: T): T {
+export function normalizeJob<T extends Job | null | undefined>(job: T, name?: string | null): T {
   if (!job || (typeof job.prompt === 'string' && job.prompt.trim())) return job;
   const title = (job as { title?: unknown }).title;
-  return { ...job, prompt: typeof title === 'string' && title.trim() ? title.trim() : 'Your upload' };
+  const best = [title, name].find((t): t is string => typeof t === 'string' && !!t.trim());
+  return { ...job, prompt: best ? best.trim() : 'Your upload' };
+}
+const needsName = (job: Job) => !(typeof job.prompt === 'string' && job.prompt.trim());
+/** The first post title in a campaign (an upload's name). */
+const firstTitle = (posts: Post[] | undefined) => posts?.map((p) => p.title?.trim()).find((t): t is string => !!t) ?? '';
+
+/** Saves the name of a campaign made from an upload (kept with the campaign's owner). */
+export async function saveCampaignName(db: Collections, jobId: string, subAccountId: string, name: string) {
+  await db.jobs.updateOne({ job_id: jobId }, { $setOnInsert: { job_id: jobId, sub_account_id: subAccountId, created_at: new Date() }, $set: { name } }, { upsert: true });
+}
+
+/**
+ * Upload campaigns get their saved names. Older ones (from before names were saved) are looked up once from their
+ * post's title, a few per request, and saved.
+ */
+async function nameUploads(db: Collections, jobs: Job[], subAccountId: string) {
+  const unnamed = jobs.filter(needsName);
+  if (!unnamed.length) return jobs;
+  const saved = await db.jobs.find({ job_id: { $in: unnamed.map((j) => j.job_id) } }).toArray();
+  const names = new Map(saved.filter((d) => typeof d.name === 'string').map((d) => [d.job_id, d.name!]));
+  for (const job of unnamed.filter((j) => !names.has(j.job_id)).slice(0, 5)) {
+    try {
+      const detail = await sm<{ job: Job | null; posts?: Post[] }>(`sm/job?job_id=${encodeURIComponent(job.job_id)}`);
+      const name = firstTitle(detail.posts);
+      names.set(job.job_id, name);
+      await saveCampaignName(db, job.job_id, subAccountId, name);
+    } catch { /* shown as "Your upload" this time; tried again next time */ }
+  }
+  return jobs.map((j) => (needsName(j) ? normalizeJob(j, names.get(j.job_id)) : j));
 }
 
 export async function jobForAccount(db: Collections, userId: string, jobId: string) {
   const result = await sm<{ job: Job | null; progress?: Progress; done: boolean; posts: Post[] }>(`sm/job?job_id=${encodeURIComponent(jobId)}`);
   if (!result.job) throw new Error('Campaign not found');
-  result.job = normalizeJob(result.job);
+  result.job = normalizeJob(result.job, firstTitle(result.posts));
   const account = await accountForClient(db, userId, result.job.client_id);
   return { result, account };
 }
@@ -290,9 +320,9 @@ export async function syncPublishStatus(ctx: AuthContext, input: unknown) {
 
 export async function listJobs(ctx: AuthContext, input: unknown) {
   const data = validate(z.object({ client_id: clientIdSchema }))(input);
-  await accountForClient(ctx.db, ctx.userId, data.client_id);
+  const account = await accountForClient(ctx.db, ctx.userId, data.client_id);
   const result = await sm<{ jobs: Job[] }>(`sm/jobs?client_id=${encodeURIComponent(data.client_id)}&limit=100`);
-  return (result.jobs ?? []).filter((j) => j.client_id === data.client_id).map(normalizeJob);
+  return nameUploads(ctx.db, (result.jobs ?? []).filter((j) => j.client_id === data.client_id), account.id);
 }
 
 export async function getJob(ctx: AuthContext, input: unknown) {
