@@ -81,6 +81,8 @@ export type TokenUsage = {
   /** Part of `remaining` that is bonus: tokens the Mavera team added, still unspent. `remaining - bonus` is left of the plan. */
   bonus?: number;
 };
+/** Shortest password an agency admin can set for a new agency admin. */
+export const AGENCY_ADMIN_PASSWORD_MIN = 8;
 /** Largest single change an agency admin can make to a business's tokens this month. */
 export const MAX_TOKEN_ADJUSTMENT = 1_000_000;
 export type AccessRole = 'admin' | 'member';
