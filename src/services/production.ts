@@ -33,9 +33,15 @@ export async function deliver(mail: Mail & { html: string }): Promise<boolean> {
 }
 
 
-/** Who hears about new video requests (comma-separated; PRODUCTION_TEAM_EMAIL overrides). */
-export const productionTeamEmails = () =>
-  (process.env['PRODUCTION_TEAM_EMAIL'] || 'aiproducer@mavera.ai').split(',').map((e) => e.trim()).filter(Boolean);
+const emailList = (value: string) => value.split(',').map((e) => e.trim()).filter(Boolean);
+/**
+ * Who hears about new video requests: the production team (PRODUCTION_TEAM_EMAIL overrides aiproducer@mavera.ai) and
+ * the people copied in (PRODUCTION_TEAM_COPY_TO overrides janelle@mavera.ai; empty = nobody). Each gets one email.
+ */
+export const productionTeamEmails = () => [...new Set([
+  ...emailList(process.env['PRODUCTION_TEAM_EMAIL'] || 'aiproducer@mavera.ai'),
+  ...emailList(process.env['PRODUCTION_TEAM_COPY_TO'] ?? 'janelle@mavera.ai'),
+].map((e) => e.toLowerCase()))];
 
 const idSchema = z.string().uuid('Video request not found');
 
