@@ -15,7 +15,8 @@ vi.mock('@/services/content', async (orig) => ({
 process.env['BETTER_AUTH_SECRET'] ??= 'test-secret';
 const { createOwnPost, ownUploadUrl, savePostCaptions, uploadToken, uploadTokenValid } = await import('./own-content');
 
-const ctx = { db: {}, userId: 'u1', user: {} } as unknown as AuthContext;
+const jobsUpdate = vi.fn(async () => ({}));
+const ctx = { db: { jobs: { updateOne: jobsUpdate } }, userId: 'u1', user: {} } as unknown as AuthContext;
 const media = 'https://storage.example/media/abc123.mp4';
 beforeEach(() => { sm.mockReset(); account.value = { id: 'acc-1', client_id: 'bloom', products: ['socials'] }; });
 
@@ -44,6 +45,8 @@ describe('uploading your own content', () => {
       platform_text: { tiktok: { caption: 'POV: brunch', hashtags: ['brunchtok'] } },
     });
     expect(r).toEqual({ job_id: 'job_9', post_id: 'job_9_p01' });
+    // The content service keeps the name on the post only, so it's saved with the campaign for the lists.
+    expect(jobsUpdate).toHaveBeenCalledWith({ job_id: 'job_9' }, expect.objectContaining({ $set: { name: 'Brunch' } }), { upsert: true });
     expect(sm).toHaveBeenCalledWith('sm/post/create-from-upload', { method: 'POST', body: {
       client_id: 'bloom', media_url: media, caption: 'Brunch is back', hashtags: ['#brunch', '#bloom'], platforms: ['instagram', 'tiktok'], title: 'Brunch',
       platform_text: { tiktok: { caption: 'POV: brunch', hashtags: ['#brunchtok'] } },

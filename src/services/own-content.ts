@@ -6,7 +6,7 @@ import type { AuthContext } from '@/http';
 import { smRequest as sm } from '@/lib/mavera/sm-api.server';
 import { accountForClient } from '@/lib/mavera/tenant.server';
 import { captionsSchema, jobIdFromPostId, ownMediaKind, ownPostSchema, ownUploadSchema, validate, type Post } from '@/lib/mavera/sm-shared';
-import { jobForAccount, requireSocials } from '@/services/content';
+import { jobForAccount, requireSocials, saveCampaignName } from '@/services/content';
 
 /** The content service answers 404 for an endpoint it doesn't have yet: say so plainly instead of "error 404". */
 async function call<T>(path: string, body: unknown, what: string): Promise<T> {
@@ -60,7 +60,8 @@ export async function ownUploadUrl(ctx: AuthContext, clientId: string, input: un
 /** Makes a ready post from an uploaded file, with its caption and hashtags (and each platform's own). */
 export async function createOwnPost(ctx: AuthContext, clientId: string, input: unknown) {
   const data = validate(ownPostSchema)({ ...(input as object), client_id: clientId });
-  requireSocials(await accountForClient(ctx.db, ctx.userId, data.client_id));
+  const account = await accountForClient(ctx.db, ctx.userId, data.client_id);
+  requireSocials(account);
   if (!uploadTokenValid(data.upload_token, data.client_id, data.media_url)) throw new Error('Upload the file for this business first (or again, if it was over 2 hours ago).');
   const r = await call<{ ok?: boolean; job_id?: string; post_id?: string }>('sm/post/create-from-upload', {
     client_id: data.client_id, media_url: data.media_url, caption: data.caption, hashtags: data.hashtags, platforms: data.platforms,
@@ -68,6 +69,8 @@ export async function createOwnPost(ctx: AuthContext, clientId: string, input: u
     ...(data.platform_text && Object.keys(data.platform_text).length ? { platform_text: data.platform_text } : {}),
   }, 'Uploading your own content');
   if (!r.job_id || !r.post_id || jobIdFromPostId(r.post_id) !== r.job_id) throw new Error('Your post could not be saved. Please try again.');
+  // The content service keeps the name on the post only; campaign lists show it from here.
+  await saveCampaignName(ctx.db, r.job_id, account.id, data.title?.trim() ?? '').catch((e: unknown) => console.error('saveCampaignName failed', e));
   return { job_id: r.job_id, post_id: r.post_id };
 }
 
