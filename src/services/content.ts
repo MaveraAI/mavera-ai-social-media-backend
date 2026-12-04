@@ -30,9 +30,20 @@ function safeBrand(brand: Brand): Brand {
 export function requireSocials(account: Pick<SubAccount, 'products'>) {
   if (!hasProduct(account, 'socials')) throw new Error('Your plan does not include Socials. Change your plan in Manage plan & billing to create and publish content.');
 }
+/**
+ * A campaign as the app expects it. Campaigns made from a customer's own upload have no brief (prompt is null), and
+ * every page shows the brief, so they get the post's title or "Your upload" instead.
+ */
+export function normalizeJob<T extends Job | null | undefined>(job: T): T {
+  if (!job || (typeof job.prompt === 'string' && job.prompt.trim())) return job;
+  const title = (job as { title?: unknown }).title;
+  return { ...job, prompt: typeof title === 'string' && title.trim() ? title.trim() : 'Your upload' };
+}
+
 export async function jobForAccount(db: Collections, userId: string, jobId: string) {
   const result = await sm<{ job: Job | null; progress?: Progress; done: boolean; posts: Post[] }>(`sm/job?job_id=${encodeURIComponent(jobId)}`);
   if (!result.job) throw new Error('Campaign not found');
+  result.job = normalizeJob(result.job);
   const account = await accountForClient(db, userId, result.job.client_id);
   return { result, account };
 }
@@ -281,7 +292,7 @@ export async function listJobs(ctx: AuthContext, input: unknown) {
   const data = validate(z.object({ client_id: clientIdSchema }))(input);
   await accountForClient(ctx.db, ctx.userId, data.client_id);
   const result = await sm<{ jobs: Job[] }>(`sm/jobs?client_id=${encodeURIComponent(data.client_id)}&limit=100`);
-  return (result.jobs ?? []).filter((j) => j.client_id === data.client_id);
+  return (result.jobs ?? []).filter((j) => j.client_id === data.client_id).map(normalizeJob);
 }
 
 export async function getJob(ctx: AuthContext, input: unknown) {
