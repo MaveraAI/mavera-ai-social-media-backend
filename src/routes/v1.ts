@@ -2,7 +2,6 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { readJson, requireAuth, requireTrustedOrigin, type AppEnv } from '@/http';
-import * as agencyAdmins from '@/services/agency-admins';
 import * as connections from '@/services/connections';
 import * as content from '@/services/content';
 import * as platform from '@/services/platform';
@@ -16,8 +15,6 @@ const obj = (value: unknown) => (value && typeof value === 'object' ? value as R
 
 // ---------- Sub-accounts, usage, members, invitations ----------
 v1.get('/accounts', async (c) => c.json(await tenant.listAccounts(c.var.auth)));
-// { name, email, password } -> agency admins add another agency admin (an existing login keeps its password)
-v1.post('/agency/admins', async (c) => c.json(await agencyAdmins.addAgencyAdmin(c.var.auth, await readJson(c))));
 // The signed-in user finished or skipped the welcome tour.
 v1.post('/me/tour-completed', async (c) => c.json(await tenant.completeTour(c.var.auth)));
 v1.get('/accounts/:accountId/usage', async (c) => c.json(await tenant.accountUsage(c.var.auth, { account_id: c.req.param('accountId') })));
